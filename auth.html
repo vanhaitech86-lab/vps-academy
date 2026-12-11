@@ -134,11 +134,18 @@
     }
 
     (function showAuthNotice() {
+      const params = new URLSearchParams(window.location.search);
       const notice = sessionStorage.getItem('vps_auth_notice');
+      const errEl = document.getElementById('loginFormErr');
       if (notice) {
         sessionStorage.removeItem('vps_auth_notice');
-        const errEl = document.getElementById('loginFormErr');
         if (errEl) { errEl.textContent = '🛡️ ' + notice; errEl.classList.add('show'); }
+      } else if (params.get('locked') === '1' && errEl) {
+        errEl.style.background = '#eff6ff';
+        errEl.style.borderColor = '#93c5fd';
+        errEl.style.color = '#1e3a8a';
+        errEl.textContent = '🔒 Bạn chưa có quyền truy cập vào bên trong để học. Vui lòng đăng nhập bằng tài khoản được Ban Quản Trị hoặc Giám đốc Đơn vị cấp phép.';
+        errEl.classList.add('show');
       }
     })();
 

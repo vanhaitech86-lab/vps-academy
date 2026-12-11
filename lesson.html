@@ -449,19 +449,24 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // Lấy & chuẩn hóa params thành số nguyên dương (chống DOM XSS)
-  const params   = new URLSearchParams(window.location.search);
-  const courseId = parseInt(params.get('course'), 10);
-  const lessonId = parseInt(params.get('lesson'), 10);
+  let lessonBootstrapped = false;
+  function bootstrapLessonPage() {
+    if (lessonBootstrapped) return;
+    // Lấy & chuẩn hóa params thành số nguyên dương (chống DOM XSS)
+    const params   = new URLSearchParams(window.location.search);
+    const courseId = parseInt(params.get('course'), 10);
+    const lessonId = parseInt(params.get('lesson'), 10);
 
-  const lesson = lessonId ? LessonDB.getById(lessonId) : null;
-  const course = courseId ? CourseDB.getById(courseId) : null;
-  const user   = Auth.getCurrentUser();
+    const lesson = lessonId ? LessonDB.getById(lessonId) : null;
+    const course = courseId ? CourseDB.getById(courseId) : null;
+    const user   = Auth.getCurrentUser();
 
-  if (!lesson || !course) {
-    window.location.href = 'courses.html';
-    return;
-  }
+    if (!lesson || !course) {
+      if (!CourseDB.getAll().length || !LessonDB.getAll().length) return; // Chờ CloudDB.pull()
+      window.location.href = 'courses.html';
+      return;
+    }
+    lessonBootstrapped = true;
   if (!Auth.canAccessCourse(course)) {
     showToast('Bạn không có quyền truy cập bài học này!', 'error');
     setTimeout(() => { window.location.href = 'courses.html'; }, 800);
@@ -579,8 +584,12 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ── User menu badge ─────────────────────────────────────────
-  const badge = document.getElementById('userRoleBadge');
-  if (badge && user) badge.textContent = ROLE_LABELS[user.role] || user.role;
+    const badge = document.getElementById('userRoleBadge');
+    if (badge && user) badge.textContent = ROLE_LABELS[user.role] || user.role;
+  }
+
+  bootstrapLessonPage();
+  window.addEventListener('vps-cloud-synced', bootstrapLessonPage);
 });
 </script>
 </body>

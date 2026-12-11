@@ -1,5 +1,19 @@
 {
   "version": 2,
+  "proxy": {
+    "entrypoint": "proxy.mjs",
+    "matcher": [
+      "/",
+      "/index.html",
+      "/courses.html",
+      "/course-detail.html",
+      "/lesson.html",
+      "/quiz.html",
+      "/admin.html",
+      "/js/admin.js",
+      "/js/lesson-player.js"
+    ]
+  },
   "headers": [
     {
       "source": "/(.*)",

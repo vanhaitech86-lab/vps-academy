@@ -7,7 +7,15 @@
     "start": "npx serve .",
     "deploy": "npx vercel --prod"
   },
-  "keywords": ["elearning", "vps", "academy", "lms"],
+  "keywords": [
+    "elearning",
+    "vps",
+    "academy",
+    "lms"
+  ],
   "author": "VPS Securities",
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@vercel/functions": "^4.0.0"
+  }
 }

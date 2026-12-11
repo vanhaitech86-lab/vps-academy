@@ -183,6 +183,9 @@ const Auth = {
     sessionStorage.removeItem(DB_KEYS.session);
     localStorage.removeItem(DB_KEYS.session);
     localStorage.removeItem(DB_KEYS.users);
+    localStorage.removeItem(DB_KEYS.courses);
+    localStorage.removeItem(DB_KEYS.lessons);
+    localStorage.removeItem(DB_KEYS.quizzes);
     localStorage.removeItem(DB_KEYS.results);
     localStorage.removeItem(DB_KEYS.enrollments);
     localStorage.removeItem(DB_KEYS.progress);

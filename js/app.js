@@ -196,7 +196,11 @@ function loadCourseDetail() {
   if (!courseId) { window.location.href = 'courses.html'; return; }
 
   const course = CourseDB.getById(courseId);
-  if (!course) { window.location.href = 'courses.html'; return; }
+  if (!course) {
+    if (!CourseDB.getAll().length) return; // Chờ CloudDB.pull() hoàn tất
+    window.location.href = 'courses.html';
+    return;
+  }
 
   const user = Auth.getCurrentUser();
   const canAccess = user ? Auth.canAccessCourse(course) : false;
@@ -340,7 +344,11 @@ function loadLessonPage() {
 
   const course = CourseDB.getById(courseId);
   const lesson = LessonDB.getById(lessonId);
-  if (!course || !lesson) { window.location.href = 'courses.html'; return; }
+  if (!course || !lesson) {
+    if (!CourseDB.getAll().length || !LessonDB.getAll().length) return; // Chờ CloudDB.pull() hoàn tất
+    window.location.href = 'courses.html';
+    return;
+  }
 
   if (!Auth.canAccessCourse(course)) {
     showToast('Bạn không có quyền truy cập khóa học này', 'error');
@@ -423,12 +431,21 @@ function initGlobalSearch() {
   }
 }
 
-// ─── Init Page ─────────────────────────────────────────────────
-document.addEventListener('DOMContentLoaded', () => {
-  initGlobalSearch();
+// ─── Init Page & Auto-refresh sau khi đồng bộ dữ liệu đã xác thực từ Server ──
+function renderCurrentPage() {
   const page = document.body.dataset.page;
-  if (page === 'home') { initSlider(); loadHomepage(); }
+  if (page === 'home') loadHomepage();
   else if (page === 'courses') loadCoursesPage();
   else if (page === 'course-detail') loadCourseDetail();
   else if (page === 'lesson') loadLessonPage();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  initGlobalSearch();
+  if (document.body.dataset.page === 'home') initSlider();
+  renderCurrentPage();
+});
+
+window.addEventListener('vps-cloud-synced', () => {
+  renderCurrentPage();
 });
