@@ -272,7 +272,7 @@
     try {
       const res = await fetch('/api/quiz?action=submit', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-VPS-CSRF': '1' },
         credentials: 'include',
         body: JSON.stringify({
           courseId: course.id,

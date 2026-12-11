@@ -52,18 +52,29 @@
 
       <!-- ── LOGIN PANEL ─────────────────────── -->
       <form id="loginForm" novalidate>
-        <div class="form-group">
-          <label class="form-label">Email tài khoản được cấp <span class="required">*</span></label>
-          <input type="email" id="loginEmail" class="form-control" placeholder="Nhập địa chỉ email của bạn" autocomplete="email">
-          <span class="error-msg" id="loginEmailErr"></span>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Mật khẩu <span class="required">*</span></label>
-          <div class="input-wrap">
-            <input type="password" id="loginPass" class="form-control" placeholder="Nhập mật khẩu" style="padding-right:44px;">
-            <button type="button" class="eye-toggle" onclick="togglePw('loginPass',this)">👁️</button>
+        <div id="loginStep1">
+          <div class="form-group">
+            <label class="form-label">Email tài khoản được cấp <span class="required">*</span></label>
+            <input type="email" id="loginEmail" class="form-control" placeholder="Nhập địa chỉ email của bạn" autocomplete="email">
+            <span class="error-msg" id="loginEmailErr"></span>
           </div>
-          <span class="error-msg" id="loginPassErr"></span>
+          <div class="form-group">
+            <label class="form-label">Mật khẩu <span class="required">*</span></label>
+            <div class="input-wrap">
+              <input type="password" id="loginPass" class="form-control" placeholder="Nhập mật khẩu" style="padding-right:44px;">
+              <button type="button" class="eye-toggle" onclick="togglePw('loginPass',this)">👁️</button>
+            </div>
+            <span class="error-msg" id="loginPassErr"></span>
+          </div>
+        </div>
+        <div id="loginStep2" style="display:none;">
+          <div class="internal-notice" style="background:#ecfdf5;border-color:#a7f3d0;border-left-color:#059669;color:#065f46;">
+            🛡️ <strong>Xác thực 2 lớp (2FA):</strong> Vui lòng mở ứng dụng Google / Microsoft Authenticator và nhập mã 6 chữ số để hoàn tất đăng nhập.
+          </div>
+          <div class="form-group">
+            <label class="form-label">Mã xác thực 6 chữ số <span class="required">*</span></label>
+            <input type="text" id="loginMfaCode" class="form-control" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000" style="text-align:center;font-size:22px;letter-spacing:8px;font-weight:800;">
+          </div>
         </div>
         <div class="error-msg" id="loginFormErr" style="margin-bottom:14px;font-size:13.5px;padding:10px 14px;background:#fff5f5;border-radius:8px;border:1px solid #fecaca;"></div>
         <button type="submit" class="btn btn-primary auth-btn" id="loginSubmitBtn" style="width:100%;justify-content:center;padding:13px;">🔐 Đăng nhập vào hệ thống</button>
@@ -122,10 +133,41 @@
       const err = document.getElementById(field + 'Err'); if (err) { err.textContent = msg; err.classList.add('show'); }
     }
 
-    // ── Login 100% qua Server API (/api/auth?action=login) ──
+    (function showAuthNotice() {
+      const notice = sessionStorage.getItem('vps_auth_notice');
+      if (notice) {
+        sessionStorage.removeItem('vps_auth_notice');
+        const errEl = document.getElementById('loginFormErr');
+        if (errEl) { errEl.textContent = '🛡️ ' + notice; errEl.classList.add('show'); }
+      }
+    })();
+
+    let pendingMfaToken = null;
     document.getElementById('loginForm').addEventListener('submit', async function(e) {
       e.preventDefault();
       clearLoginErrors();
+      const btn = document.getElementById('loginSubmitBtn');
+
+      if (pendingMfaToken) {
+        const code = (document.getElementById('loginMfaCode').value || '').trim();
+        if (!/^\d{6}$/.test(code)) {
+          const errEl = document.getElementById('loginFormErr');
+          errEl.textContent = '❌ Vui lòng nhập đủ 6 chữ số từ ứng dụng Authenticator';
+          errEl.classList.add('show');
+          return;
+        }
+        btn.disabled = true; btn.textContent = '⏳ Đang xác minh 2FA...';
+        const mfaRes = await Auth.verifyMfaLogin(pendingMfaToken, code);
+        btn.disabled = false; btn.textContent = '🛡️ Xác minh mã 2FA';
+        if (mfaRes.success) finishLoginRedirect(mfaRes.user);
+        else {
+          const errEl = document.getElementById('loginFormErr');
+          errEl.textContent = '❌ ' + mfaRes.message;
+          errEl.classList.add('show');
+        }
+        return;
+      }
+
       const email = document.getElementById('loginEmail').value.trim();
       const pass = document.getElementById('loginPass').value.trim();
       let valid = true;
@@ -133,21 +175,20 @@
       else if (!/\S+@\S+\.\S+/.test(email)) { showFieldErr('loginEmail', 'Email không hợp lệ'); valid = false; }
       if (!pass) { showFieldErr('loginPass', 'Vui lòng nhập mật khẩu'); valid = false; }
       if (!valid) return;
-      const btn = document.getElementById('loginSubmitBtn');
       btn.disabled = true; btn.textContent = '⏳ Đang xác thực...';
       try {
         const result = await Auth.loginAsync(email, pass);
         btn.disabled = false; btn.textContent = '🔐 Đăng nhập vào hệ thống';
-        if (result.success) {
-          showToast('Chào mừng ' + result.user.name + ' (' + (result.user.unit || 'VPS') + ')! 👋', 'success');
-          const params = new URLSearchParams(window.location.search);
-          const redirect = params.get('redirect');
-          // SEC-04: Chỉ cho phép đường dẫn tương đối cùng origin
-          const safeTarget = (redirect && window.VPSSecurity && window.VPSSecurity.isSafeRedirect(redirect))
-            ? redirect
-            : (Auth.canAccessAdmin(result.user) ? 'admin.html' : 'index.html');
-          setTimeout(() => { window.location.href = safeTarget; }, 500);
-        } else {
+        if (result.success && result.mfaRequired) {
+          pendingMfaToken = result.mfaToken;
+          document.getElementById('loginStep1').style.display = 'none';
+          document.getElementById('loginStep2').style.display = 'block';
+          btn.textContent = '🛡️ Xác minh mã 2FA';
+          document.getElementById('loginMfaCode').focus();
+          return;
+        }
+        if (result.success) finishLoginRedirect(result.user);
+        else {
           const errEl = document.getElementById('loginFormErr');
           errEl.textContent = '❌ ' + result.message;
           errEl.classList.add('show');
@@ -156,6 +197,16 @@
         btn.disabled = false; btn.textContent = '🔐 Đăng nhập vào hệ thống';
       }
     });
+
+    function finishLoginRedirect(user) {
+      showToast('Chào mừng ' + user.name + ' (' + (user.unit || 'VPS') + ')! 👋', 'success');
+      const params = new URLSearchParams(window.location.search);
+      const redirect = params.get('redirect');
+      const safeTarget = (redirect && window.VPSSecurity && window.VPSSecurity.isSafeRedirect(redirect))
+        ? redirect
+        : (Auth.canAccessAdmin(user) ? 'admin.html' : 'index.html');
+      setTimeout(() => { window.location.href = safeTarget; }, 500);
+    }
   </script>
 </body>
 </html>

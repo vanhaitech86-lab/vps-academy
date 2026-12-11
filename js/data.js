@@ -583,23 +583,23 @@ const CloudDB = {
     }
   },
 
-  // Đẩy thay đổi hợp lệ lên Server (yêu cầu HttpOnly cookie)
+  // Đẩy thay đổi hợp lệ lên Server (yêu cầu HttpOnly cookie + CSRF header)
   async push(payload) {
     try {
       const res = await fetch('/api/db', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-VPS-CSRF': '1' },
         credentials: 'include',
         body: JSON.stringify(payload || {})
       });
-      if (res.status === 401 || res.status === 403) {
-        const err = await res.json().catch(() => ({}));
-        if (typeof showToast === 'function' && err.error) showToast(err.error, 'error');
-        return false;
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (typeof showToast === 'function' && json.error) showToast(json.error, 'error', 4500);
+        return { ok: false, error: json.error || 'Lỗi lưu dữ liệu' };
       }
-      return res.ok;
+      return { ok: true, data: json };
     } catch (e) {
-      return false;
+      return { ok: false, error: 'Lỗi kết nối máy chủ' };
     }
   }
 };

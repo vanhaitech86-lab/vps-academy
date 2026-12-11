@@ -62,12 +62,7 @@ function initAdmin() {
     }
   });
 
-  // Đẩy toàn bộ danh sách tài khoản hiện có trên máy Admin lên Cloud để mọi thiết bị khác đăng nhập được ngay
-  if (window.CloudDB) {
-    setTimeout(() => {
-      window.CloudDB.push({ users: UserDB.getAll() });
-    }, 1200);
-  }
+  // Dữ liệu đã được đồng bộ an toàn 1 chiều từ Server sau khi Auth.verifyWithServer() xác thực
 }
 
 function loadTab(tab) {
@@ -79,7 +74,7 @@ function loadTab(tab) {
     dashboard: '📊 Dashboard', users: '👥 Quản lý người dùng',
     courses: '📚 Quản lý khóa học', lessons: '🎥 Quản lý bài học',
     quizzes: '📝 Quản lý bài kiểm tra', results: '🏆 Kết quả học viên',
-    categories: '📂 Danh mục', settings: '🌐 Cài đặt website',
+    categories: '📂 Danh mục', security: '🛡️ Trung tâm Bảo mật & 2FA', settings: '🌐 Cài đặt website',
   };
   if (title) title.textContent = titles[tab] || tab;
   if (tab === 'dashboard') renderDashboard(content);
@@ -89,6 +84,7 @@ function loadTab(tab) {
   else if (tab === 'quizzes') renderQuizzes(content);
   else if (tab === 'results') renderResults(content);
   else if (tab === 'categories') renderCategories(content);
+  else if (tab === 'security') renderSecurityCenter(content);
   else if (tab === 'settings') renderSettings(content);
 }
 
@@ -317,6 +313,7 @@ function renderUsersRows(users) {
       <td><div class="action-btns">
         <button type="button" class="action-btn view" onclick="copyUserLoginInvite(${u.id})" title="Sao chép Link đăng nhập gửi cho nhân sự">🔗 Gửi Link</button>
         ${canEdit ? `<button type="button" class="action-btn edit" onclick="openUserModal(${u.id})">✏️ Sửa</button>` : ''}
+        ${isFull && String(u.id) !== String(currentUser && currentUser.id) ? `<button type="button" class="action-btn view" onclick="revokeUserSessionAdmin(${u.id})" title="Đăng xuất khẩn cấp thiết bị của người dùng này">🔒 Đá phiên</button>` : ''}
         ${canDelete ? `<button type="button" class="action-btn del" onclick="deleteUser(${u.id})">🗑️ Xóa</button>` : ''}
       </div></td>
     </tr>`;
@@ -465,20 +462,20 @@ window.openUserModal = function(id) {
   openModal('userModal');
 };
 
-window.saveUser = function() {
+window.saveUser = async function() {
   const { isFull, unit: managerUnit } = _getAdminScope();
   const id = (document.getElementById('umId')?.value || '').trim();
   const name = (document.getElementById('umName')?.value || '').trim();
   const email = (document.getElementById('umEmail')?.value || '').trim().toLowerCase();
-  const pass = document.getElementById('umPass')?.value || '';
+  const pass = (document.getElementById('umPass')?.value || '').trim();
   const phone = (document.getElementById('umPhone')?.value || '').trim();
   let role = document.getElementById('umRole')?.value || 'employee_new';
   let unit = isFull ? (document.getElementById('umUnit')?.value || 'Văn phòng VPS') : managerUnit;
   const dept = (document.getElementById('umDept')?.value || '').trim();
   const status = document.getElementById('umStatus')?.value || 'active';
 
-  if (!isFull && ['admin', 'ceo', 'general_director'].includes(role)) {
-    showToast('Giám đốc đơn vị không có quyền tạo tài khoản cấp Tập đoàn!', 'error');
+  if (!isFull && ['admin', 'ceo', 'general_director', 'unit_director'].includes(role)) {
+    showToast('Giám đốc đơn vị chỉ được cấp quyền Nhân viên hoặc Khách hàng!', 'error');
     return;
   }
   if (['admin', 'ceo', 'general_director'].includes(role)) {
@@ -488,7 +485,12 @@ window.saveUser = function() {
   if (!name || !email) { showToast('Vui lòng điền đầy đủ Họ tên và Email', 'error'); return; }
   if (!id && !pass) { showToast('Vui lòng nhập mật khẩu cấp cho tài khoản mới', 'error'); return; }
 
-  // Kiểm tra trùng email
+  // Kiểm tra chính sách mật khẩu mạnh (10+ ký tự, HOA, thường, số, ký tự đặc biệt)
+  if (pass && window.VPSSecurity) {
+    const pErr = window.VPSSecurity.validatePasswordStrength(pass);
+    if (pErr) { showToast('🛡️ ' + pErr, 'error', 4500); return; }
+  }
+
   const existing = UserDB.getByEmail(email);
   if (existing && String(existing.id) !== String(id)) {
     showToast('Email "' + email + '" đã tồn tại trong hệ thống!', 'error');
@@ -496,19 +498,24 @@ window.saveUser = function() {
   }
 
   const data = { name, email, role, unit, phone, department: dept, status };
-  if (pass) data.password = pass.trim();
+  if (pass) data.password = pass;
 
-  if (window.VPSSecurity) window.VPSSecurity.clearRateLimit(email);
+  const payload = id ? { upsertUser: { ...UserDB.getById(id), ...data, id } } : { upsertUser: { ...data, id: Date.now() } };
+  const res = window.CloudDB ? await window.CloudDB.push(payload) : { ok: false };
+  if (!res || !res.ok) return;
 
-  if (id) {
-    UserDB.update(id, data);
-    showToast('✅ Đã cập nhật & đồng bộ Cloud tài khoản: ' + name, 'success');
-  } else {
-    UserDB.create({ ...data, password: pass.trim() });
-    showToast('✅ Đã cấp & đồng bộ Cloud tài khoản mới cho: ' + name + ' (' + unit + ')', 'success');
-  }
+  if (window.CloudDB) await window.CloudDB.pull();
+  showToast(id ? '✅ Đã cập nhật & đồng bộ tài khoản: ' + name : '✅ Đã cấp tài khoản bảo mật cho: ' + name + ' (' + unit + ')', 'success');
   closeModal('userModal');
   renderUsers(document.getElementById('adminContent'));
+};
+
+window.revokeUserSessionAdmin = async function(id) {
+  const u = UserDB.getById(id);
+  if (!confirm(`Thu hồi phiên đăng nhập hiện tại của "${u ? u.name : id}" ngay lập tức?`)) return;
+  const r = await Auth.revokeUserSession(id);
+  if (r && r.ok) showToast('🔒 Đã thu hồi phiên đăng nhập thành công!', 'success');
+  else showToast((r && r.error) || 'Không thể thu hồi phiên', 'error');
 };
 
 window.deleteUser = function(id) {
@@ -555,11 +562,11 @@ function renderCourseRows(courses, categories) {
   return courses.map(c => {
     const cat = CategoryDB.getById(c.categoryId);
     return `<tr>
-      <td><div style="max-width:280px"><div style="font-weight:600;color:var(--gray-800);font-size:14px;">${c.title}</div><div style="font-size:12px;color:var(--gray-500);">👨‍🏫 ${c.instructor}</div></div></td>
-      <td><span style="font-size:13px;">${cat ? cat.icon + ' ' + cat.name : '–'}</span></td>
-      <td><span class="badge" style="background:${LEVEL_COLORS[c.level]}22;color:${LEVEL_COLORS[c.level]};">${c.level}</span></td>
-      <td style="font-size:12px;">${c.allowedRoles.map(r => `<span class="badge badge-${r}" style="margin-right:2px;">${ROLE_LABELS[r]}</span>`).join('')}</td>
-      <td><span class="badge badge-${c.status}">${c.status === 'active' ? '✅ Hoạt động' : '⏸ Ẩn'}</span></td>
+      <td><div style="max-width:280px"><div style="font-weight:600;color:var(--gray-800);font-size:14px;">${escHtml(c.title)}</div><div style="font-size:12px;color:var(--gray-500);">👨‍🏫 ${escHtml(c.instructor)}</div></div></td>
+      <td><span style="font-size:13px;">${cat ? escHtml(cat.icon) + ' ' + escHtml(cat.name) : '–'}</span></td>
+      <td><span class="badge" style="background:${LEVEL_COLORS[c.level] || '#0284c7'}22;color:${LEVEL_COLORS[c.level] || '#0284c7'};">${escHtml(c.level)}</span></td>
+      <td style="font-size:12px;">${(c.allowedRoles || []).map(r => `<span class="badge badge-${escHtml(r)}" style="margin-right:2px;">${escHtml(ROLE_LABELS[r] || r)}</span>`).join('')}</td>
+      <td><span class="badge badge-${escHtml(c.status)}">${c.status === 'active' ? '✅ Hoạt động' : '⏸ Ẩn'}</span></td>
       <td><div class="action-btns">
         <button class="action-btn view" onclick="window.location='course-detail.html?id=${c.id}'">👁️ Xem</button>
         <button class="action-btn edit" onclick="openCourseModal(${c.id})">✏️ Sửa</button>
@@ -812,22 +819,27 @@ function renderLessonTable(lessons, course) {
   return `
     <div class="admin-table-card">
       <div class="table-header">
-        <span class="table-title">Bài học trong: ${course ? course.title : ''} (${lessons.length} bài)</span>
+        <span class="table-title">Bài học trong: ${course ? escHtml(course.title) : ''} (${lessons.length} bài)</span>
       </div>
       <table class="data-table">
         <thead><tr><th>#</th><th>Tên bài học</th><th>Thời lượng</th><th>Video URL</th><th>Tài liệu</th><th>Thao tác</th></tr></thead>
-        <tbody>${lessons.length ? lessons.map(l => `
+        <tbody>${lessons.length ? lessons.map(l => {
+          const safeVid = (l.videoUrl && window.VPSSecurity && window.VPSSecurity.isSafeUrl(l.videoUrl) && !l.videoUrl.startsWith('local:'))
+            ? `<a href="${escHtml(l.videoUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--primary);">🎥 Xem</a>`
+            : (l.videoUrl && l.videoUrl.startsWith('local:') ? '<span>💾 File cục bộ</span>' : '–');
+          return `
           <tr>
             <td style="font-weight:700;color:var(--primary);">${l.order}</td>
-            <td><div style="font-weight:600;font-size:14px;">${l.title}</div><div style="font-size:12px;color:var(--gray-500);">${l.description.substring(0,60)}...</div></td>
-            <td style="font-size:13px;">🕐 ${l.duration}</td>
-            <td style="font-size:12px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--primary);">${l.videoUrl ? '<a href="' + l.videoUrl + '" target="_blank" style="color:var(--primary);">🎥 Xem</a>' : '–'}</td>
-            <td style="font-size:12px;">${l.docName ? '📄 ' + l.docName : '–'}</td>
+            <td><div style="font-weight:600;font-size:14px;">${escHtml(l.title)}</div><div style="font-size:12px;color:var(--gray-500);">${escHtml((l.description || '').substring(0,60))}...</div></td>
+            <td style="font-size:13px;">🕐 ${escHtml(l.duration)}</td>
+            <td style="font-size:12px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--primary);">${safeVid}</td>
+            <td style="font-size:12px;">${l.docName ? '📄 ' + escHtml(l.docName) : '–'}</td>
             <td><div class="action-btns">
               <button class="action-btn edit" onclick="openLessonModal(${l.id})">✏️ Sửa</button>
               <button class="action-btn del" onclick="deleteLesson(${l.id})">🗑️</button>
             </div></td>
-          </tr>`).join('') : '<tr><td colspan="6" style="text-align:center;padding:32px;color:var(--gray-500);">Chưa có bài học nào. Nhấn "+ Thêm bài học" để bắt đầu.</td></tr>'}
+          </tr>`;
+        }).join('') : '<tr><td colspan="6" style="text-align:center;padding:32px;color:var(--gray-500);">Chưa có bài học nào. Nhấn "+ Thêm bài học" để bắt đầu.</td></tr>'}
         </tbody>
       </table>
     </div>`;
@@ -1549,11 +1561,11 @@ function renderResultRows(results) {
       const mins = Math.floor((r.timeTaken||0)/60);
       const secs = (r.timeTaken||0) % 60;
       return `<tr>
-        <td><div class="user-cell"><div class="avatar" style="background:${u ? (ROLE_COLORS[u.role]||'#0054a6') : '#ccc'}">${u ? u.name.charAt(0) : '?'}</div><div><div class="u-name">${u ? u.name : 'Đã xóa'}</div><div class="u-email">${u ? u.email : ''}</div></div></div></td>
-        <td><strong style="font-size:12.5px;color:#0054a6;">🏢 ${u ? (u.unit || '–') : '–'}</strong></td>
-        <td>${u ? `<span class="badge" style="background:${(ROLE_COLORS[u.role]||'#0054a6')}18;color:${ROLE_COLORS[u.role]||'#0054a6'};">${ROLE_LABELS[u.role] || u.role}</span>` : '–'}</td>
-        <td style="font-size:13px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${c ? c.title : 'Đã xóa'}</td>
-        <td><strong style="font-size:18px;color:${r.passed ? 'var(--success)' : 'var(--danger)'};">${r.score}%</strong></td>
+        <td><div class="user-cell"><div class="avatar" style="background:${u ? (ROLE_COLORS[u.role]||'#0054a6') : '#ccc'}">${u ? escHtml((u.name || '?').charAt(0)) : '?'}</div><div><div class="u-name">${u ? escHtml(u.name) : 'Đã xóa'}</div><div class="u-email">${u ? escHtml(u.email) : ''}</div></div></div></td>
+        <td><strong style="font-size:12.5px;color:#0054a6;">🏢 ${u ? escHtml(u.unit || '–') : '–'}</strong></td>
+        <td>${u ? `<span class="badge" style="background:${(ROLE_COLORS[u.role]||'#0054a6')}18;color:${ROLE_COLORS[u.role]||'#0054a6'};">${escHtml(ROLE_LABELS[u.role] || u.role)}</span>` : '–'}</td>
+        <td style="font-size:13px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${c ? escHtml(c.title) : 'Đã xóa'}</td>
+        <td><strong style="font-size:18px;color:${r.passed ? 'var(--success)' : 'var(--danger)'};">${r.bestScore ?? r.score}%</strong>${r.attemptCount > 1 ? `<div style="font-size:11px;color:#64748b;">(${r.attemptCount} lần thi)</div>` : ''}</td>
         <td><span class="badge ${r.passed ? 'badge-active' : 'badge-inactive'}">${r.passed ? '✅ Đạt' : '❌ Chưa đạt'}</span></td>
         <td style="font-size:13px;">${r.correctCount}/${r.totalQuestions} câu</td>
         <td style="font-size:13px;">⏱ ${mins}:${String(secs).padStart(2,'0')}</td>
@@ -1589,10 +1601,10 @@ function renderCategories(el) {
         <thead><tr><th>Danh mục</th><th>Icon</th><th>Màu sắc</th><th>Mô tả</th><th>Thao tác</th></tr></thead>
         <tbody>${cats.map(c => `
           <tr>
-            <td style="font-weight:600;">${c.name}</td>
-            <td style="font-size:24px;">${c.icon}</td>
-            <td><div style="display:flex;align-items:center;gap:8px;"><div style="width:24px;height:24px;border-radius:50%;background:${c.color};"></div><span style="font-size:13px;">${c.color}</span></div></td>
-            <td style="font-size:13px;color:var(--gray-500);">${c.description || '–'}</td>
+            <td style="font-weight:600;">${escHtml(c.name)}</td>
+            <td style="font-size:24px;">${escHtml(c.icon)}</td>
+            <td><div style="display:flex;align-items:center;gap:8px;"><div style="width:24px;height:24px;border-radius:50%;background:${escHtml(c.color)};"></div><span style="font-size:13px;">${escHtml(c.color)}</span></div></td>
+            <td style="font-size:13px;color:var(--gray-500);">${escHtml(c.description || '–')}</td>
             <td><div class="action-btns">
               <button class="action-btn edit" onclick="openCatModal(${c.id})">✏️ Sửa</button>
               <button class="action-btn del" onclick="deleteCat(${c.id})">🗑️</button>
@@ -1841,6 +1853,93 @@ window.previewSocialLinks = function() {
   const s = getSiteSettings();
   alert(`📱 Mạng xã hội hiện tại:\n
 🌐 Facebook: ${s.facebook||'Chưa cài đặt'}\n▶ YouTube: ${s.youtube||'Chưa cài đặt'}\nZ Zalo: ${s.zalo||'Chưa cài đặt'}\n\n📞 ${s.phone||'0988 739 896'} | 📧 ${s.email||'contact@vpsgroup.vn'}`);
+};
+
+// ─── Security Center & Server Audit Logs (OWASP ASVS L2+) ───────
+function renderSecurityCenter(el) {
+  const user = Auth.getCurrentUser();
+  const isFull = Auth.hasFullAccess(user);
+  const logs = (window.CloudDB && window.CloudDB.getAuditLogs) ? window.CloudDB.getAuditLogs() : [];
+
+  el.innerHTML = `
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-bottom:20px;">
+      <div class="admin-table-card" style="padding:20px;">
+        <div style="font-size:15px;font-weight:800;color:#00356b;margin-bottom:8px;">🔐 Xác thực 2 lớp (2FA TOTP)</div>
+        <p style="font-size:13px;color:var(--gray-600);line-height:1.6;margin-bottom:14px;">
+          Trạng thái tài khoản hiện tại:
+          <strong style="color:${user && user.mfaEnabled ? '#059669' : '#d97706'};">
+            ${user && user.mfaEnabled ? '✅ ĐÃ KÍCH HOẠT 2FA' : '⚠️ Chưa bật 2FA (Khuyến nghị bật ngay cho Admin)'}
+          </strong>
+        </p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="Auth.openMfaModal()">🛡️ ${user && user.mfaEnabled ? 'Quản lý 2FA' : 'Kích hoạt 2FA ngay'}</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="Auth.openChangePasswordModal(false)">🔑 Đổi mật khẩu mạnh</button>
+        </div>
+      </div>
+
+      <div class="admin-table-card" style="padding:20px;">
+        <div style="font-size:15px;font-weight:800;color:#00356b;margin-bottom:8px;">🚫 Kiểm soát Phiên &amp; Ứng phó Sự cố</div>
+        <p style="font-size:13px;color:var(--gray-600);line-height:1.6;margin-bottom:14px;">
+          Hệ thống đang áp dụng <strong>Single Active Session</strong> (mỗi tài khoản chỉ 1 thiết bị) &amp; tự hết hạn sau <strong>30 phút</strong> không tương tác.
+        </p>
+        ${isFull ? `<button type="button" class="btn btn-primary btn-sm" style="background:#dc2626;" onclick="revokeAllSessionsAdmin()">🚨 Đăng xuất khẩn cấp mọi thiết bị khác</button>` : ''}
+      </div>
+    </div>
+
+    <div class="admin-table-card" style="padding:20px;margin-bottom:20px;">
+      <div style="font-size:15px;font-weight:800;color:#00356b;margin-bottom:12px;">✅ 10 Lớp Phòng Thủ Bảo Mật Đang Hoạt Động</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;font-size:12.5px;color:#1e293b;">
+        <div style="padding:10px 12px;background:#f0f9ff;border-radius:10px;border-left:4px solid #0284c7;"><strong>1. HttpOnly + Secure + SameSite=Strict Cookie</strong> (HMAC-SHA256)</div>
+        <div style="padding:10px 12px;background:#f0f9ff;border-radius:10px;border-left:4px solid #0284c7;"><strong>2. Mã hóa mật khẩu scrypt</strong> (N=16384 + salt ngẫu nhiên, không plaintext)</div>
+        <div style="padding:10px 12px;background:#f0f9ff;border-radius:10px;border-left:4px solid #0284c7;"><strong>3. Chính sách mật khẩu mạnh</strong> (≥10 ký tự, HOA/thường/số/đặc biệt)</div>
+        <div style="padding:10px 12px;background:#f0f9ff;border-radius:10px;border-left:4px solid #0284c7;"><strong>4. Chống CSRF đa lớp</strong> (Origin/Referer + X-VPS-CSRF Header)</div>
+        <div style="padding:10px 12px;background:#f0f9ff;border-radius:10px;border-left:4px solid #0284c7;"><strong>5. Chống Brute-force kép</strong> (Khóa 10 phút theo cả IP &amp; Email)</div>
+        <div style="padding:10px 12px;background:#f0f9ff;border-radius:10px;border-left:4px solid #0284c7;"><strong>6. Phân quyền RBAC &amp; Cô lập đơn vị tại Server</strong> (Deny-by-default)</div>
+        <div style="padding:10px 12px;background:#f0f9ff;border-radius:10px;border-left:4px solid #0284c7;"><strong>7. Chấm bài thi 100% tại Server</strong> (Không lộ đáp án, lưu đủ lịch sử thi)</div>
+        <div style="padding:10px 12px;background:#f0f9ff;border-radius:10px;border-left:4px solid #0284c7;"><strong>8. CSP chặt + HSTS Preload + X-Frame-Options DENY</strong></div>
+        <div style="padding:10px 12px;background:#f0f9ff;border-radius:10px;border-left:4px solid #0284c7;"><strong>9. Output Encoding toàn hệ thống</strong> (Chặn Stored &amp; Reflected XSS)</div>
+        <div style="padding:10px 12px;background:#f0f9ff;border-radius:10px;border-left:4px solid #0284c7;"><strong>10. Xác thực 2 lớp (2FA TOTP) &amp; Server Audit Log</strong></div>
+      </div>
+    </div>
+
+    <div class="admin-table-card">
+      <div class="table-header">
+        <span class="table-title">📋 Nhật ký An ninh Máy chủ (Server Audit Log – ${logs.length} sự kiện gần nhất)</span>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="refreshSecurityLogs()">🔄 Làm mới</button>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="data-table">
+          <thead><tr><th>Thời gian</th><th>Hành động</th><th>Tài khoản</th><th>IP</th><th>Chi tiết</th></tr></thead>
+          <tbody>
+            ${logs.length ? logs.map(l => `
+              <tr>
+                <td style="font-size:12px;white-space:nowrap;color:var(--gray-500);">${escHtml(new Date(l.time).toLocaleString('vi-VN'))}</td>
+                <td><span class="badge" style="background:${/FAILED|BLOCKED|REVOKE|RESET/.test(l.action) ? '#fee2e2;color:#b91c1c' : '#e0f2fe;color:#0369a1'};font-weight:700;">${escHtml(l.action)}</span></td>
+                <td style="font-size:12.5px;">${escHtml(l.actorEmail || 'anonymous')}</td>
+                <td style="font-size:12px;font-family:monospace;color:var(--gray-500);">${escHtml(l.ip || '–')}</td>
+                <td style="font-size:12.5px;">${escHtml(l.detail)}</td>
+              </tr>`).join('') : '<tr><td colspan="5" style="text-align:center;padding:28px;color:var(--gray-500);">Chưa có nhật ký sự kiện nào.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+window.refreshSecurityLogs = async function() {
+  if (window.CloudDB) await window.CloudDB.pull();
+  renderSecurityCenter(document.getElementById('adminContent'));
+  showToast('Đã cập nhật nhật ký bảo mật mới nhất', 'info', 2000);
+};
+
+window.revokeAllSessionsAdmin = async function() {
+  if (!confirm('🚨 Đăng xuất khẩn cấp TẤT CẢ các tài khoản khác đang đăng nhập trên hệ thống?')) return;
+  const r = await Auth.revokeAllSessions();
+  if (r && r.ok) {
+    showToast(`🔒 Đã thu hồi phiên đăng nhập của ${r.revokedCount || 0} tài khoản!`, 'success', 4000);
+    await refreshSecurityLogs();
+  } else {
+    showToast((r && r.error) || 'Lỗi thu hồi phiên', 'error');
+  }
 };
 
 // ─── Init ──────────────────────────────────────────────────────

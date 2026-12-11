@@ -10,6 +10,12 @@ module.exports = async function handler(req, res) {
   sec.applySecurityHeaders(req, res);
   if (req.method === 'OPTIONS') return res.status(200).end();
 
+  // Chống CSRF cho mọi POST request
+  const csrf = sec.verifyCsrf(req);
+  if (!csrf.ok) {
+    return res.status(403).json({ ok: false, error: csrf.error });
+  }
+
   try {
     // ── Bắt buộc xác thực cho mọi thao tác trên /api/db ────────
     const auth = await sec.authenticateRequest(req);
@@ -19,6 +25,7 @@ module.exports = async function handler(req, res) {
 
     const actor = auth.user;
     const db = auth.db;
+    const ip = sec.getClientIp(req);
 
     // ── GET /api/db: Trả về dữ liệu ĐÃ PHÂN QUYỀN & LÀM SẠCH ──
     if (req.method === 'GET') {
@@ -142,23 +149,29 @@ module.exports = async function handler(req, res) {
             updatedAt: new Date().toISOString()
           };
 
-          // Nếu có mật khẩu mới → băm scrypt và tăng tokenVersion để hủy phiên cũ
+          // Nếu có mật khẩu mới → kiểm tra độ mạnh, băm scrypt và tăng tokenVersion để hủy phiên cũ
           if (u.password && String(u.password).trim()) {
+            const pErr = sec.validatePasswordStrength(String(u.password).trim());
+            if (pErr) return res.status(400).json({ ok: false, error: pErr });
             updated.passwordHash = sec.hashPassword(String(u.password).trim());
             delete updated.password;
             updated.tokenVersion = (existing.tokenVersion || 1) + 1;
+            updated.activeSessionId = null;
           }
           // Nếu đổi trạng thái sang khóa/inactive hoặc đổi role → tăng tokenVersion (FN-11)
           if (updated.status !== existing.status || updated.role !== existing.role) {
             updated.tokenVersion = (updated.tokenVersion || existing.tokenVersion || 1) + 1;
+            updated.activeSessionId = null;
           }
 
           list[idx] = updated;
-          sec.appendAuditLog(db, actor, 'USER_UPDATE', `Cập nhật tài khoản ${cleanEmail} (${updated.role} - ${updated.unit} - ${updated.status})`);
+          sec.appendAuditLog(db, actor, 'USER_UPDATE', `Cập nhật tài khoản ${cleanEmail} (${updated.role} - ${updated.unit} - ${updated.status})`, ip);
         } else {
           if (!u.password || !String(u.password).trim()) {
             return res.status(400).json({ ok: false, error: 'Vui lòng nhập mật khẩu cho tài khoản mới' });
           }
+          const pErr = sec.validatePasswordStrength(String(u.password).trim());
+          if (pErr) return res.status(400).json({ ok: false, error: pErr });
           const created = {
             id: u.id || Date.now(),
             name: String(u.name || '').trim(),
@@ -170,12 +183,15 @@ module.exports = async function handler(req, res) {
             department: String(u.department || '').trim(),
             avatar: '',
             status: u.status || 'active',
+            mustChangePassword: true,
+            mfaEnabled: false,
             tokenVersion: 1,
+            activeSessionId: null,
             createdAt: new Date().toISOString().split('T')[0],
             updatedAt: new Date().toISOString()
           };
           list.push(created);
-          sec.appendAuditLog(db, actor, 'USER_CREATE', `Tạo tài khoản ${cleanEmail} (${created.role} - ${created.unit})`);
+          sec.appendAuditLog(db, actor, 'USER_CREATE', `Tạo tài khoản ${cleanEmail} (${created.role} - ${created.unit})`, ip);
         }
         db.users = list;
         mutated = true;

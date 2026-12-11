@@ -12,6 +12,11 @@ module.exports = async function handler(req, res) {
   sec.applySecurityHeaders(req, res);
   if (req.method === 'OPTIONS') return res.status(200).end();
 
+  const csrf = sec.verifyCsrf(req);
+  if (!csrf.ok) {
+    return res.status(403).json({ ok: false, error: csrf.error });
+  }
+
   try {
     const auth = await sec.authenticateRequest(req);
     if (!auth.ok) {

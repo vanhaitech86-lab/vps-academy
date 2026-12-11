@@ -256,7 +256,7 @@
     try {
       const res = await fetch('/api/quiz?action=check-iq', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-VPS-CSRF': '1' },
         credentials: 'include',
         body: JSON.stringify({ lessonId: currentLessonId, questionId: qId, selected })
       });

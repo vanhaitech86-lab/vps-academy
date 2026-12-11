@@ -1,0 +1,10 @@
+# Chặn deploy các file tài liệu nội bộ, script & biến môi trường lên Vercel Public
+*.pdf
+*.docx
+*.ps1
+huong_dan_pdf.html
+.env
+.env.*
+.git
+.github
+README.md

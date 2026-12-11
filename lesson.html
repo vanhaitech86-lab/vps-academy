@@ -449,19 +449,22 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // Lấy params
+  // Lấy & chuẩn hóa params thành số nguyên dương (chống DOM XSS)
   const params   = new URLSearchParams(window.location.search);
-  const courseId = params.get('course');
-  const lessonId = params.get('lesson');
+  const courseId = parseInt(params.get('course'), 10);
+  const lessonId = parseInt(params.get('lesson'), 10);
 
-  // Đọc lesson từ localStorage (đã được admin cập nhật)
   const lesson = lessonId ? LessonDB.getById(lessonId) : null;
   const course = courseId ? CourseDB.getById(courseId) : null;
   const user   = Auth.getCurrentUser();
 
-  // Redirect nếu không tìm thấy
   if (!lesson || !course) {
     window.location.href = 'courses.html';
+    return;
+  }
+  if (!Auth.canAccessCourse(course)) {
+    showToast('Bạn không có quyền truy cập bài học này!', 'error');
+    setTimeout(() => { window.location.href = 'courses.html'; }, 800);
     return;
   }
 
@@ -479,13 +482,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const courseLink = document.getElementById('courseLink');
   if (courseLink) {
-    courseLink.href        = `course-detail.html?id=${courseId}`;
+    courseLink.href        = `course-detail.html?id=${course.id}`;
     courseLink.textContent = course.title;
   }
   const breadCrumb = document.getElementById('courseTitleBreadcrumb');
   if (breadCrumb) breadCrumb.textContent = '← ' + course.title;
 
-  // ── Tài liệu – chỉ xem online, không tải ───────────────────────
+  // ── Tài liệu – chỉ xem online, không đẩy PDF ra bên thứ 3 nếu không cần ──
   if (lesson.docName) {
     const area   = document.getElementById('lessonDocArea');
     const frame  = document.getElementById('docViewerFrame');
@@ -496,12 +499,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (frame) {
         const docUrl = lesson.docUrl || '';
         if (docUrl.startsWith('local:')) {
-          // Tài liệu đã upload từ máy tính – đọc Blob từ IndexedDB
           const fileId = docUrl.replace('local:', '');
           FileStore.getFile(fileId).then(blob => {
             if (blob) {
               const blobUrl = URL.createObjectURL(blob);
-              frame.src = blobUrl;
+              frame.src = blobUrl + '#toolbar=0&navpanes=0';
             } else {
               frame.parentElement.innerHTML = `
                 <div style="display:flex;align-items:center;justify-content:center;height:100%;flex-direction:column;gap:10px;color:var(--gray-500);">
@@ -513,22 +515,22 @@ document.addEventListener('DOMContentLoaded', () => {
           }).catch(() => {
             frame.parentElement.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--gray-500);">Lỗi tải tài liệu</div>';
           });
-        } else if (docUrl) {
-          // URL bình thường (Google Drive / PDF link)
+        } else if (docUrl && window.VPSSecurity && window.VPSSecurity.isSafeUrl(docUrl)) {
           let embedUrl = docUrl;
           if (docUrl.includes('drive.google.com/file')) {
             const idMatch = docUrl.match(/\/d\/([a-zA-Z0-9_-]+)/);
             if (idMatch) embedUrl = `https://drive.google.com/file/d/${idMatch[1]}/preview`;
-          } else if (!docUrl.includes('docs.google.com/viewer')) {
-            embedUrl = `https://docs.google.com/viewer?url=${encodeURIComponent(docUrl)}&embedded=true`;
+          } else if (/\.pdf(\?.*)?$/i.test(docUrl)) {
+            // SEC-10: Mở trực tiếp PDF nội bộ, không rò rỉ tài liệu qua Google Docs Viewer bên thứ 3
+            embedUrl = docUrl + (docUrl.includes('#') ? '' : '#toolbar=0&navpanes=0');
           }
           frame.src = embedUrl;
         } else {
           frame.parentElement.innerHTML = `
             <div style="display:flex;align-items:center;justify-content:center;height:100%;flex-direction:column;gap:10px;color:var(--gray-500);">
               <span style="font-size:36px;">📄</span>
-              <span style="font-size:14px;font-weight:600;">${lesson.docName}</span>
-              <span style="font-size:12px;color:var(--gray-400);">Admin cần thêm link tài liệu trong trang quản trị</span>
+              <span style="font-size:14px;font-weight:600;">${escHtml(lesson.docName)}</span>
+              <span style="font-size:12px;color:var(--gray-400);">Admin cần thêm link tài liệu hợp lệ trong trang quản trị</span>
             </div>`;
         }
       }
