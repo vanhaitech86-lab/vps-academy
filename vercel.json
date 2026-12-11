@@ -1,7 +1,7 @@
 {
   "version": 2,
   "proxy": {
-    "entrypoint": "proxy.mjs",
+    "entrypoint": "proxy.js",
     "matcher": [
       "/",
       "/index.html",
