@@ -170,8 +170,11 @@ module.exports = async function handler(req, res) {
         const auth = await sec.authenticateRequest(req);
         if (auth.ok && auth.db) {
           const idx = (auth.db.users || []).findIndex(u => String(u.id) === String(auth.user.id));
-          if (idx >= 0) auth.db.users[idx].activeSessionId = null;
-          sec.appendAuditLog(auth.db, auth.user, 'LOGOUT', 'Đăng xuất an toàn', ip);
+          if (idx >= 0) {
+            auth.db.users[idx].activeSessionId = null;
+            auth.db.users[idx].tokenVersion = (auth.db.users[idx].tokenVersion || 1) + 1;
+          }
+          sec.appendAuditLog(auth.db, auth.user, 'LOGOUT', 'Đăng xuất an toàn & thu hồi token phía máy chủ', ip);
           await sec.writeCloudDB(auth.db);
         }
       } catch {}

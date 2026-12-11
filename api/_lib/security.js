@@ -405,9 +405,9 @@ async function authenticateRequest(req, preloadedDb) {
   if ((user.tokenVersion || 1) !== (payload.tv || 1)) {
     return { ok: false, error: 'Phiên đăng nhập đã bị thu hồi', db };
   }
-  // Single Active Session: chặn đăng nhập đồng thời nhiều thiết bị (SEC-11 #10)
-  if (user.activeSessionId && payload.sid !== user.activeSessionId) {
-    return { ok: false, error: 'Tài khoản vừa đăng nhập từ thiết bị khác. Phiên hiện tại đã được đăng xuất để bảo mật.', db };
+  // Single Active Session & Server-side Logout Revocation (SEC-11 #10 & #11)
+  if (!user.activeSessionId || payload.sid !== user.activeSessionId) {
+    return { ok: false, error: 'Phiên đăng nhập đã kết thúc hoặc tài khoản vừa đăng nhập từ thiết bị khác.', db };
   }
   // Server-side Idle Timeout (30 phút không tương tác)
   if (user.lastActiveAt && (Date.now() - Number(user.lastActiveAt) > IDLE_TIMEOUT_MS)) {
