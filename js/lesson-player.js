@@ -26,10 +26,13 @@
   let videoDuration  = 0;
   let lessonCompleted = false;
 
+  let currentLessonId = 0;
+
   // ─── Public API ────────────────────────────────────────────
   window.VPSPlayer = {
 
     init: function (courseId, lessonId, videoUrl, questions) {
+      currentLessonId = parseInt(lessonId, 10) || 0;
       sessionKey     = 'vps_watch_' + courseId + '_' + lessonId;
       maxWatched     = parseFloat(localStorage.getItem(sessionKey) || '0');
       interactiveQs  = questions || [];
@@ -234,23 +237,38 @@
     result.className = 'iq-result';
 
     optsBox.innerHTML = q.options.map((opt, i) => `
-      <button class="iq-opt" data-idx="${i}" onclick="_handleIQAnswer(${i},${q.correct},${q.id},${q.timestamp},this)">
+      <button type="button" class="iq-opt" data-idx="${i}" onclick="_handleIQAnswer(${i},${JSON.stringify(q.id)},${Number(q.timestamp) || 0},this)">
         <span class="iq-opt-letter">${'ABCD'[i]}</span>
-        <span class="iq-opt-text">${opt}</span>
+        <span class="iq-opt-text">${typeof escHtml === 'function' ? escHtml(opt) : opt}</span>
       </button>
     `).join('');
 
     modal.classList.add('show');
   }
 
-  window._handleIQAnswer = function (selected, correct, qId, timestamp, btn) {
+  // SEC-03: Chấm câu hỏi tương tác tại Server (/api/quiz?action=check-iq)
+  window._handleIQAnswer = async function (selected, qId, timestamp, btn) {
     const optsBox = document.getElementById('iqOptions');
     const result  = document.getElementById('iqResult');
     optsBox.querySelectorAll('.iq-opt').forEach(b => (b.disabled = true));
 
-    if (selected === correct) {
+    let isCorrect = false;
+    try {
+      const res = await fetch('/api/quiz?action=check-iq', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ lessonId: currentLessonId, questionId: qId, selected })
+      });
+      const json = await res.json();
+      isCorrect = !!(json && json.ok && json.isCorrect);
+    } catch {
+      isCorrect = false;
+    }
+
+    if (isCorrect) {
       btn.classList.add('correct');
-      result.innerHTML  = '✅ Chính xác! Tiếp tục xem video...';
+      result.textContent = '✅ Chính xác! Tiếp tục xem video...';
       result.className  = 'iq-result success';
       result.style.display = 'block';
       answeredSet.add(qId);
@@ -262,8 +280,7 @@
       }, 1500);
     } else {
       btn.classList.add('wrong');
-      optsBox.querySelectorAll('.iq-opt')[correct].classList.add('correct');
-      result.innerHTML  = '❌ Chưa đúng! Video sẽ quay lại 15 giây để bạn xem lại phần này.';
+      result.textContent = '❌ Chưa đúng! Video sẽ quay lại 15 giây để bạn xem lại phần này.';
       result.className  = 'iq-result error';
       result.style.display = 'block';
       setTimeout(() => {
@@ -396,13 +413,33 @@
     return m + ':' + String(sec).padStart(2, '0');
   }
 
+  // FN-07: Video Google Drive yêu cầu xem đủ thời gian tối thiểu (chỉ đếm khi tab đang mở)
   function _loadGDrivePlayer(gdriveId) {
     const wrap = document.getElementById('videoWrap');
     if (!wrap) return;
-    const embedUrl = `https://drive.google.com/file/d/${gdriveId}/preview`;
+    const embedUrl = `https://drive.google.com/file/d/${encodeURIComponent(gdriveId)}/preview`;
     wrap.innerHTML = `<iframe src="${embedUrl}" style="width:100%;height:100%;border:none;background:#000;" allow="autoplay" allowfullscreen></iframe>`;
+
+    const MIN_WATCH_SEC = 60;
+    videoDuration = MIN_WATCH_SEC;
+    let watchedSec = Math.min(MIN_WATCH_SEC, Math.floor(maxWatched || 0));
     const btn = document.getElementById('completeLessonBtn');
-    if (btn) { btn.disabled = false; btn.classList.remove('locked'); }
+    if (btn && watchedSec < MIN_WATCH_SEC) {
+      btn.disabled = true;
+      btn.classList.add('locked');
+    }
+    clearInterval(monitorTimer);
+    monitorTimer = setInterval(() => {
+      if (document.hidden) return;
+      watchedSec++;
+      maxWatched = watchedSec;
+      _updateProgress(watchedSec, MIN_WATCH_SEC);
+      _saveProgress();
+      if (watchedSec >= MIN_WATCH_SEC) {
+        clearInterval(monitorTimer);
+        if (btn) { btn.disabled = false; btn.style.opacity = '1'; btn.classList.remove('locked'); }
+      }
+    }, 1000);
   }
 
   function _showNoVideo(msg) {

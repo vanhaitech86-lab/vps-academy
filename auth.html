@@ -81,33 +81,28 @@
   <script src="js/auth.js"></script>
   <script src="js/3d-scene.js"></script>
   <script>
-    // ── Kiểm tra Link Kích hoạt tài khoản (Invite Token từ Admin gửi) ──
-    (function handleInviteToken() {
+    // ── Prefill email an toàn (SEC-06: đã bỏ hoàn toàn cơ chế ?invite= tạo/ghi đè tài khoản) ──
+    (function handlePrefill() {
       const params = new URLSearchParams(window.location.search);
-      const inviteToken = params.get('invite');
-      if (inviteToken && window.CloudDB) {
-        const invitedUser = window.CloudDB.decodeInviteToken(inviteToken);
-        if (invitedUser && invitedUser.email) {
-          UserDB.create(invitedUser);
-          if (window.VPSSecurity) window.VPSSecurity.clearRateLimit(invitedUser.email);
-          const emailInput = document.getElementById('loginEmail');
-          if (emailInput) emailInput.value = invitedUser.email;
-          setTimeout(() => {
-            showToast('✅ Đã đồng bộ tài khoản ' + invitedUser.email + '! Vui lòng nhập mật khẩu được cấp để đăng nhập.', 'success', 4500);
-          }, 300);
-        }
-      }
       const prefillEmail = params.get('email');
       if (prefillEmail && document.getElementById('loginEmail')) {
         document.getElementById('loginEmail').value = prefillEmail.trim();
       }
     })();
 
-    // Redirect if already logged in
-    if (Auth.isLoggedIn()) {
-      const u = Auth.getCurrentUser();
-      window.location.href = Auth.canAccessAdmin(u) ? 'admin.html' : 'index.html';
-    }
+    // Kiểm tra phiên hợp lệ trực tiếp từ Server trước khi tự động chuyển trang
+    (async function checkExistingSession() {
+      try {
+        const res = await fetch('/api/auth?action=me&t=' + Date.now(), { credentials: 'include', cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          if (json && json.ok && json.user) {
+            Auth._saveProfileCache(json.user);
+            window.location.href = Auth.canAccessAdmin(json.user) ? 'admin.html' : 'index.html';
+          }
+        }
+      } catch {}
+    })();
 
     function togglePw(id, btn) {
       const input = document.getElementById(id);
@@ -127,7 +122,7 @@
       const err = document.getElementById(field + 'Err'); if (err) { err.textContent = msg; err.classList.add('show'); }
     }
 
-    // ── Login (Async với Cloud Sync đa thiết bị) ──
+    // ── Login 100% qua Server API (/api/auth?action=login) ──
     document.getElementById('loginForm').addEventListener('submit', async function(e) {
       e.preventDefault();
       clearLoginErrors();
@@ -139,22 +134,23 @@
       if (!pass) { showFieldErr('loginPass', 'Vui lòng nhập mật khẩu'); valid = false; }
       if (!valid) return;
       const btn = document.getElementById('loginSubmitBtn');
-      btn.disabled = true; btn.textContent = '⏳ Đang đồng bộ & xác thực...';
+      btn.disabled = true; btn.textContent = '⏳ Đang xác thực...';
       try {
-        const result = Auth.loginAsync ? await Auth.loginAsync(email, pass) : Auth.login(email, pass);
+        const result = await Auth.loginAsync(email, pass);
         btn.disabled = false; btn.textContent = '🔐 Đăng nhập vào hệ thống';
         if (result.success) {
           showToast('Chào mừng ' + result.user.name + ' (' + (result.user.unit || 'VPS') + ')! 👋', 'success');
           const params = new URLSearchParams(window.location.search);
           const redirect = params.get('redirect');
-          setTimeout(() => {
-            if (redirect) window.location.href = redirect;
-            else if (Auth.canAccessAdmin(result.user)) window.location.href = 'admin.html';
-            else window.location.href = 'index.html';
-          }, 600);
+          // SEC-04: Chỉ cho phép đường dẫn tương đối cùng origin
+          const safeTarget = (redirect && window.VPSSecurity && window.VPSSecurity.isSafeRedirect(redirect))
+            ? redirect
+            : (Auth.canAccessAdmin(result.user) ? 'admin.html' : 'index.html');
+          setTimeout(() => { window.location.href = safeTarget; }, 500);
         } else {
           const errEl = document.getElementById('loginFormErr');
-          errEl.innerHTML = '❌ ' + result.message; errEl.classList.add('show');
+          errEl.textContent = '❌ ' + result.message;
+          errEl.classList.add('show');
         }
       } catch (err) {
         btn.disabled = false; btn.textContent = '🔐 Đăng nhập vào hệ thống';

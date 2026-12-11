@@ -1,4 +1,4 @@
-// ============================================================
+﻿// ============================================================
 // VPS Academy – Data Layer v2.0 (localStorage)
 // ============================================================
 
@@ -7,7 +7,19 @@ const DB_KEYS = {
   lessons: 'vps_lessons', quizzes: 'vps_quizzes', results: 'vps_results',
   enrollments: 'vps_enrollments', progress: 'vps_progress', session: 'vps_session',
 };
-const DB_VERSION = '2.5';
+const DB_VERSION = '3.0';
+
+// ─── HTML Escape Helper (Chống Stored/Reflected XSS – SEC-08) ─
+function escHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+window.escHtml = escHtml;
 
 // ─── Danh sách Đơn vị Thành viên Tập Đoàn VPS ────────────────
 const MEMBER_UNITS = [
@@ -20,23 +32,8 @@ const MEMBER_UNITS = [
 ];
 window.MEMBER_UNITS = MEMBER_UNITS;
 
-// ─── Default Data ─────────────────────────────────────────────
-const DEFAULT_USERS = [
-  { id: 1,  name: 'Văn Hải Admin',            email: 'vanhaitech.86@gmail.com',   password: 'Admin6789a@', role: 'admin',            unit: 'Toàn Tập đoàn',       phone: '0988739896', department: 'Ban Quản Trị',       avatar: '', status: 'active', createdAt: '2026-01-01' },
-  { id: 10, name: 'CEO Tập Đoàn VPS',         email: 'ceo@vpsgroup.vn',           password: 'Vps@2026',    role: 'ceo',              unit: 'Toàn Tập đoàn',       phone: '0988739896', department: 'Hội đồng Quản trị',  avatar: '', status: 'active', createdAt: '2026-01-01' },
-  { id: 11, name: 'Tổng Giám Đốc VPS',        email: 'tgd@vpsgroup.vn',           password: 'Vps@2026',    role: 'general_director', unit: 'Toàn Tập đoàn',       phone: '0988739896', department: 'Ban Tổng Giám Đốc', avatar: '', status: 'active', createdAt: '2026-01-01' },
-  { id: 12, name: 'GĐ Văn phòng VPS',         email: 'gd.vanphong@vpsgroup.vn',   password: 'Vps@2026',    role: 'unit_director',    unit: 'Văn phòng VPS',       phone: '0911000001', department: 'Ban Giám Đốc Đơn Vị', avatar: '', status: 'active', createdAt: '2026-01-10' },
-  { id: 13, name: 'GĐ Công ty Tân Hồng Hà',   email: 'gd.tanhongha@vpsgroup.vn',  password: 'Vps@2026',    role: 'unit_director',    unit: 'Công ty Tân Hồng Hà', phone: '0911000002', department: 'Ban Giám Đốc Đơn Vị', avatar: '', status: 'active', createdAt: '2026-01-10' },
-  { id: 14, name: 'GĐ Công ty Việt',          email: 'gd.congtyviet@vpsgroup.vn', password: 'Vps@2026',    role: 'unit_director',    unit: 'Công ty Việt',        phone: '0911000003', department: 'Ban Giám Đốc Đơn Vị', avatar: '', status: 'active', createdAt: '2026-01-10' },
-  { id: 15, name: 'GĐ Công ty ITSS',          email: 'gd.itss@vpsgroup.vn',       password: 'Vps@2026',    role: 'unit_director',    unit: 'Công ty ITSS',        phone: '0911000004', department: 'Ban Giám Đốc Đơn Vị', avatar: '', status: 'active', createdAt: '2026-01-10' },
-  { id: 16, name: 'GĐ Công ty XESCO',         email: 'gd.xesco@vpsgroup.vn',      password: 'Vps@2026',    role: 'unit_director',    unit: 'Công ty XESCO',       phone: '0911000005', department: 'Ban Giám Đốc Đơn Vị', avatar: '', status: 'active', createdAt: '2026-01-10' },
-  { id: 17, name: 'GĐ Công ty ITSSS',         email: 'gd.itsss@vpsgroup.vn',      password: 'Vps@2026',    role: 'unit_director',    unit: 'Công ty ITSSS',       phone: '0911000006', department: 'Ban Giám Đốc Đơn Vị', avatar: '', status: 'active', createdAt: '2026-01-10' },
-  { id: 2,  name: 'Nguyễn Văn An',            email: 'nhanvien.moi@vps.vn',       password: '123456',      role: 'employee_new',     unit: 'Văn phòng VPS',       phone: '0912345678', department: 'Kinh doanh',         avatar: '', status: 'active', createdAt: '2026-06-01' },
-  { id: 3,  name: 'Trần Thị Bình',            email: 'nhanvien.cu@vps.vn',        password: '123456',      role: 'employee_old',     unit: 'Công ty Tân Hồng Hà', phone: '0923456789', department: 'Kỹ thuật',           avatar: '', status: 'active', createdAt: '2025-01-15' },
-  { id: 4,  name: 'Lê Minh Cường',            email: 'khachhang@gmail.com',       password: '123456',      role: 'customer',         unit: 'Công ty Việt',        phone: '0934567890', department: 'Khách hàng',         avatar: '', status: 'active', createdAt: '2026-03-10' },
-  { id: 5,  name: 'Phạm Thu Hà',              email: 'phamtuha@vps.vn',           password: '123456',      role: 'employee_new',     unit: 'Công ty ITSS',        phone: '0945678901', department: 'Hỗ trợ kỹ thuật',    avatar: '', status: 'active', createdAt: '2026-07-01' },
-  { id: 18, name: 'Phan DN',                  email: 'phandn@vpsgroup.vn',        password: 'vcopy123a@',  role: 'employee_new',     unit: 'Văn phòng VPS',       phone: '',           department: 'Nhân sự Tập đoàn',   avatar: '', status: 'active', createdAt: '2026-11-26' },
-];
+// ─── Default Data (SEC-01: KHÔNG lưu mật khẩu / PII trong mã nguồn công khai) ──
+const DEFAULT_USERS = [];
 
 const DEFAULT_CATEGORIES = [
   { id: 1, name: 'AI cho Doanh nghiệp', icon: '🤖', color: '#7c3aed', description: 'Ứng dụng trí tuệ nhân tạo để tối ưu quy trình kinh doanh và văn phòng' },
@@ -92,8 +89,7 @@ const DEFAULT_LESSONS = [
     docName:'bai1-tong-quan-ai.pdf', docUrl:'', type:'video',
     interactiveQs: [
       { id:101, timestamp:60, text:'AI (Trí tuệ nhân tạo) là gì?',
-        options:['Một loại robot thông minh','Khả năng của máy tính mô phỏng trí thông minh người','Phần mềm diệt virus','Hệ thống máy tính thế hệ mới'],
-        correct:1 },
+        options:['Một loại robot thông minh','Khả năng của máy tính mô phỏng trí thông minh người','Phần mềm diệt virus','Hệ thống máy tính thế hệ mới'] },
     ]
   },
   {
@@ -104,8 +100,7 @@ const DEFAULT_LESSONS = [
     docName:'bai2-chatgpt-ai-tools.pdf', docUrl:'', type:'video',
     interactiveQs: [
       { id:102, timestamp:90, text:'ChatGPT do công ty nào phát triển?',
-        options:['Google','Microsoft','OpenAI','Meta'],
-        correct:2 },
+        options:['Google','Microsoft','OpenAI','Meta'] },
     ]
   },
   { id:3, courseId:1, title:'Bài 3: Ứng dụng AI trong soạn thảo & Email', description:'Dùng AI để soạn email, viết báo cáo, tóm tắt tài liệu và tạo nội dung.', videoUrl:'', duration:'40 phút', order:3, docName:'', docUrl:'', type:'video', interactiveQs:[] },
@@ -193,137 +188,137 @@ const DEFAULT_LESSONS = [
 const DEFAULT_QUIZZES = [
   { id:1, courseId:1, title:'Kiểm tra: AI cho Doanh nghiệp – Nhập môn', timeLimit:15, passingScore:70,
     questions:[
-      {id:1, text:'AI (Trí tuệ nhân tạo) là gì?', options:['Phần mềm máy tính thông thường','Hệ thống có khả năng học hỏi và ra quyết định tương tự con người','Robot cơ học','Công cụ tìm kiếm Internet'], correct:1},
-      {id:2, text:'ChatGPT được phát triển bởi công ty nào?', options:['Google','Microsoft','OpenAI','Meta'], correct:2},
-      {id:3, text:'AI có thể hỗ trợ soạn thảo email như thế nào?', options:['Gửi email thay người dùng','Gợi ý nội dung, chỉnh sửa văn phong và dịch thuật','Lưu trữ email trong máy chủ','Chặn email spam'], correct:1},
-      {id:4, text:'Prompt là gì trong ngữ cảnh sử dụng AI?', options:['Lệnh tắt trên bàn phím','Câu hỏi hoặc hướng dẫn bạn nhập vào AI để nhận kết quả','Tên gọi của máy chủ AI','Kết quả đầu ra của AI'], correct:1},
-      {id:5, text:'Microsoft Copilot được tích hợp vào bộ phần mềm nào?', options:['Google Workspace','Adobe Creative Suite','Microsoft Office 365','AutoCAD'], correct:2},
-      {id:6, text:'AI OCR (Optical Character Recognition) được dùng để làm gì?', options:['Tạo hình ảnh từ văn bản','Nhận dạng và chuyển đổi chữ viết/in thành văn bản số','Dịch ngôn ngữ','Tạo âm thanh từ văn bản'], correct:1},
-      {id:7, text:'Lợi ích lớn nhất của AI trong công việc văn phòng là gì?', options:['Thay thế hoàn toàn nhân viên','Tăng năng suất và tiết kiệm thời gian cho các tác vụ lặp lại','Loại bỏ nhu cầu máy tính','Tự động hóa 100% mọi công việc'], correct:1},
-      {id:8, text:'Công cụ nào KHÔNG phải là AI Chatbot?', options:['ChatGPT','Claude','Microsoft Excel (phiên bản cũ)','Gemini'], correct:2},
+      {id:1, text:'AI (Trí tuệ nhân tạo) là gì?', options:['Phần mềm máy tính thông thường','Hệ thống có khả năng học hỏi và ra quyết định tương tự con người','Robot cơ học','Công cụ tìm kiếm Internet']},
+      {id:2, text:'ChatGPT được phát triển bởi công ty nào?', options:['Google','Microsoft','OpenAI','Meta']},
+      {id:3, text:'AI có thể hỗ trợ soạn thảo email như thế nào?', options:['Gửi email thay người dùng','Gợi ý nội dung, chỉnh sửa văn phong và dịch thuật','Lưu trữ email trong máy chủ','Chặn email spam']},
+      {id:4, text:'Prompt là gì trong ngữ cảnh sử dụng AI?', options:['Lệnh tắt trên bàn phím','Câu hỏi hoặc hướng dẫn bạn nhập vào AI để nhận kết quả','Tên gọi của máy chủ AI','Kết quả đầu ra của AI']},
+      {id:5, text:'Microsoft Copilot được tích hợp vào bộ phần mềm nào?', options:['Google Workspace','Adobe Creative Suite','Microsoft Office 365','AutoCAD']},
+      {id:6, text:'AI OCR (Optical Character Recognition) được dùng để làm gì?', options:['Tạo hình ảnh từ văn bản','Nhận dạng và chuyển đổi chữ viết/in thành văn bản số','Dịch ngôn ngữ','Tạo âm thanh từ văn bản']},
+      {id:7, text:'Lợi ích lớn nhất của AI trong công việc văn phòng là gì?', options:['Thay thế hoàn toàn nhân viên','Tăng năng suất và tiết kiệm thời gian cho các tác vụ lặp lại','Loại bỏ nhu cầu máy tính','Tự động hóa 100% mọi công việc']},
+      {id:8, text:'Công cụ nào KHÔNG phải là AI Chatbot?', options:['ChatGPT','Claude','Microsoft Excel (phiên bản cũ)','Gemini']},
     ]
   },
   { id:2, courseId:2, title:'Kiểm tra: AI tự động hóa văn phòng nâng cao', timeLimit:20, passingScore:75,
     questions:[
-      {id:1, text:'Make.com được dùng chủ yếu để làm gì?', options:['Thiết kế đồ họa','Tự động hóa workflow kết nối nhiều ứng dụng','Quản lý dự án','Phân tích tài chính'], correct:1},
-      {id:2, text:'Chatbot AI có thể làm được điều nào sau đây?', options:['Thay thế hoàn toàn nhân viên','Trả lời câu hỏi thường gặp, thu thập thông tin 24/7','Ra quyết định chiến lược','Ký hợp đồng với khách hàng'], correct:1},
-      {id:3, text:'Microsoft Copilot trong Excel có thể hỗ trợ:', options:['Chỉ tô màu ô','Phân tích dữ liệu, tạo công thức và giải thích bằng ngôn ngữ tự nhiên','Kết nối Internet','In tự động'], correct:1},
-      {id:4, text:'Khi dùng AI để phân tích dữ liệu, bước đầu tiên cần làm là:', options:['Xuất báo cáo ngay','Chuẩn bị và làm sạch dữ liệu đầu vào','Chia sẻ kết quả','Cài đặt AI'], correct:1},
-      {id:5, text:'Google Drive và OneDrive là ví dụ về loại dịch vụ nào?', options:['Phần mềm diệt virus','Lưu trữ đám mây (Cloud Storage)','Hệ điều hành','Công cụ video conference'], correct:1},
-      {id:6, text:'Zapier giúp:', options:['Thiết kế website','Kết nối và tự động hóa các ứng dụng web không cần code','Phân tích dữ liệu lớn','Quản lý email server'], correct:1},
+      {id:1, text:'Make.com được dùng chủ yếu để làm gì?', options:['Thiết kế đồ họa','Tự động hóa workflow kết nối nhiều ứng dụng','Quản lý dự án','Phân tích tài chính']},
+      {id:2, text:'Chatbot AI có thể làm được điều nào sau đây?', options:['Thay thế hoàn toàn nhân viên','Trả lời câu hỏi thường gặp, thu thập thông tin 24/7','Ra quyết định chiến lược','Ký hợp đồng với khách hàng']},
+      {id:3, text:'Microsoft Copilot trong Excel có thể hỗ trợ:', options:['Chỉ tô màu ô','Phân tích dữ liệu, tạo công thức và giải thích bằng ngôn ngữ tự nhiên','Kết nối Internet','In tự động']},
+      {id:4, text:'Khi dùng AI để phân tích dữ liệu, bước đầu tiên cần làm là:', options:['Xuất báo cáo ngay','Chuẩn bị và làm sạch dữ liệu đầu vào','Chia sẻ kết quả','Cài đặt AI']},
+      {id:5, text:'Google Drive và OneDrive là ví dụ về loại dịch vụ nào?', options:['Phần mềm diệt virus','Lưu trữ đám mây (Cloud Storage)','Hệ điều hành','Công cụ video conference']},
+      {id:6, text:'Zapier giúp:', options:['Thiết kế website','Kết nối và tự động hóa các ứng dụng web không cần code','Phân tích dữ liệu lớn','Quản lý email server']},
     ]
   },
   { id:3, courseId:3, title:'Kiểm tra: Máy photocopy – Vận hành & Bảo trì', timeLimit:15, passingScore:70,
     questions:[
-      {id:1, text:'Khi máy photocopy bị kẹt giấy, bước đầu tiên cần làm là gì?', options:['Tắt nguồn ngay lập tức','Kéo mạnh tờ giấy ra','Mở nắp theo hướng dẫn màn hình và gỡ giấy cẩn thận','Gọi kỹ thuật viên ngay'], correct:2},
-      {id:2, text:'Toner trong máy photocopy là gì?', options:['Nước làm mát','Mực dạng bột để in và photocopy','Dầu bôi trơn bánh trục','Giấy cuộn đặc biệt'], correct:1},
-      {id:3, text:'ADF (Automatic Document Feeder) là tính năng gì?', options:['Tự động nạp giấy in từ khay','Tự động nạp tài liệu gốc để scan/copy liên tục','Tự động tắt máy','Tự động đặt hàng mực'], correct:1},
-      {id:4, text:'Khi bản photocopy bị sọc đen dọc, nguyên nhân thường là:', options:['Máy hết mực hoàn toàn','Kính scan bị bẩn hoặc trầy xước','Giấy bị ẩm','Lỗi kết nối mạng'], correct:1},
-      {id:5, text:'DPI đo lường điều gì trong máy photocopy?', options:['Tốc độ in (trang/phút)','Độ phân giải (chấm/inch)','Dung lượng bộ nhớ','Kích thước khay giấy'], correct:1},
-      {id:6, text:'Bảo lâu nên vệ sinh máy photocopy một lần?', options:['Hàng ngày','Định kỳ theo khuyến cáo nhà sản xuất hoặc khi bản sao bị mờ','Chỉ khi máy hỏng','Mỗi 5 năm'], correct:1},
-      {id:7, text:'Drum (trống) trong máy photocopy có chức năng gì?', options:['Làm nóng tờ giấy','Chuyển toner lên giấy thông qua điện tích tĩnh','Cắt giấy','Kết nối mạng'], correct:1},
+      {id:1, text:'Khi máy photocopy bị kẹt giấy, bước đầu tiên cần làm là gì?', options:['Tắt nguồn ngay lập tức','Kéo mạnh tờ giấy ra','Mở nắp theo hướng dẫn màn hình và gỡ giấy cẩn thận','Gọi kỹ thuật viên ngay']},
+      {id:2, text:'Toner trong máy photocopy là gì?', options:['Nước làm mát','Mực dạng bột để in và photocopy','Dầu bôi trơn bánh trục','Giấy cuộn đặc biệt']},
+      {id:3, text:'ADF (Automatic Document Feeder) là tính năng gì?', options:['Tự động nạp giấy in từ khay','Tự động nạp tài liệu gốc để scan/copy liên tục','Tự động tắt máy','Tự động đặt hàng mực']},
+      {id:4, text:'Khi bản photocopy bị sọc đen dọc, nguyên nhân thường là:', options:['Máy hết mực hoàn toàn','Kính scan bị bẩn hoặc trầy xước','Giấy bị ẩm','Lỗi kết nối mạng']},
+      {id:5, text:'DPI đo lường điều gì trong máy photocopy?', options:['Tốc độ in (trang/phút)','Độ phân giải (chấm/inch)','Dung lượng bộ nhớ','Kích thước khay giấy']},
+      {id:6, text:'Bảo lâu nên vệ sinh máy photocopy một lần?', options:['Hàng ngày','Định kỳ theo khuyến cáo nhà sản xuất hoặc khi bản sao bị mờ','Chỉ khi máy hỏng','Mỗi 5 năm']},
+      {id:7, text:'Drum (trống) trong máy photocopy có chức năng gì?', options:['Làm nóng tờ giấy','Chuyển toner lên giấy thông qua điện tích tĩnh','Cắt giấy','Kết nối mạng']},
     ]
   },
   { id:4, courseId:4, title:'Kiểm tra: Máy in HP, FUJIFILM, Ricoh', timeLimit:15, passingScore:70,
     questions:[
-      {id:1, text:'Máy in Laser khác máy in Inkjet ở điểm gì chính?', options:['Laser dùng mực nước, inkjet dùng toner','Laser dùng toner và nhiệt, inkjet dùng mực nước phun','Laser chỉ in đen trắng','Inkjet nhanh hơn laser'], correct:1},
-      {id:2, text:'PPM trong thông số máy in là gì?', options:['Pixels Per Millimeter','Pages Per Minute – Số trang in mỗi phút','Parts Per Machine','Print Per Month'], correct:1},
-      {id:3, text:'Chế độ in Duplex là gì?', options:['In màu chất lượng cao','In 2 mặt tự động','In nhiều bản cùng lúc','In trên giấy đặc biệt'], correct:1},
-      {id:4, text:'Khi máy in báo "Low Toner", bạn nên làm gì?', options:['Tắt máy in ngay','Lắc nhẹ hộp mực để dùng thêm và chuẩn bị mực mới','Đổ thêm mực vào hộp','Bỏ qua thông báo'], correct:1},
-      {id:5, text:'HP JetAdvantage được dùng để làm gì?', options:['Tăng tốc độ in','Quản lý thiết bị in HP trong doanh nghiệp tập trung','Thay thế driver máy in','Kết nối máy in với điện thoại'], correct:1},
-      {id:6, text:'Để chia sẻ máy in trong mạng LAN, cần gì?', options:['Driver và chia sẻ qua mạng Windows/Print Server','Chỉ cần USB từ máy in sang từng máy tính','Mua thêm máy in khác','Kết nối Bluetooth'], correct:0},
+      {id:1, text:'Máy in Laser khác máy in Inkjet ở điểm gì chính?', options:['Laser dùng mực nước, inkjet dùng toner','Laser dùng toner và nhiệt, inkjet dùng mực nước phun','Laser chỉ in đen trắng','Inkjet nhanh hơn laser']},
+      {id:2, text:'PPM trong thông số máy in là gì?', options:['Pixels Per Millimeter','Pages Per Minute – Số trang in mỗi phút','Parts Per Machine','Print Per Month']},
+      {id:3, text:'Chế độ in Duplex là gì?', options:['In màu chất lượng cao','In 2 mặt tự động','In nhiều bản cùng lúc','In trên giấy đặc biệt']},
+      {id:4, text:'Khi máy in báo "Low Toner", bạn nên làm gì?', options:['Tắt máy in ngay','Lắc nhẹ hộp mực để dùng thêm và chuẩn bị mực mới','Đổ thêm mực vào hộp','Bỏ qua thông báo']},
+      {id:5, text:'HP JetAdvantage được dùng để làm gì?', options:['Tăng tốc độ in','Quản lý thiết bị in HP trong doanh nghiệp tập trung','Thay thế driver máy in','Kết nối máy in với điện thoại']},
+      {id:6, text:'Để chia sẻ máy in trong mạng LAN, cần gì?', options:['Driver và chia sẻ qua mạng Windows/Print Server','Chỉ cần USB từ máy in sang từng máy tính','Mua thêm máy in khác','Kết nối Bluetooth']},
     ]
   },
   { id:5, courseId:5, title:'Kiểm tra: Máy tính văn phòng', timeLimit:15, passingScore:70,
     questions:[
-      {id:1, text:'RAM trong máy tính có chức năng gì?', options:['Lưu trữ dữ liệu lâu dài','Bộ nhớ tạm thời xử lý dữ liệu đang chạy','Kết nối internet','Hiển thị hình ảnh'], correct:1},
-      {id:2, text:'SSD khác HDD ở điểm nào?', options:['SSD chậm hơn nhưng rẻ hơn','SSD nhanh hơn, ít tiêu điện và bền hơn HDD','HDD đọc dữ liệu nhanh hơn','Không có sự khác biệt'], correct:1},
-      {id:3, text:'Vì sao nên cài phần mềm diệt virus?', options:['Để tăng tốc máy','Bảo vệ dữ liệu khỏi malware, ransomware và tấn công mạng','Tiết kiệm pin','Cải thiện chất lượng màn hình'], correct:1},
-      {id:4, text:'Backup dữ liệu quan trọng nên được thực hiện:', options:['Chỉ khi máy sắp hỏng','Định kỳ và lưu ở nhiều nơi khác nhau','Một lần khi mua máy mới','Không cần nếu có antivirus'], correct:1},
-      {id:5, text:'Khi máy tính bị chậm, bước đơn giản nhất cần thử là:', options:['Mua máy tính mới','Khởi động lại và kiểm tra ứng dụng chạy nền','Cài lại Windows ngay','Tăng độ sáng màn hình'], correct:1},
+      {id:1, text:'RAM trong máy tính có chức năng gì?', options:['Lưu trữ dữ liệu lâu dài','Bộ nhớ tạm thời xử lý dữ liệu đang chạy','Kết nối internet','Hiển thị hình ảnh']},
+      {id:2, text:'SSD khác HDD ở điểm nào?', options:['SSD chậm hơn nhưng rẻ hơn','SSD nhanh hơn, ít tiêu điện và bền hơn HDD','HDD đọc dữ liệu nhanh hơn','Không có sự khác biệt']},
+      {id:3, text:'Vì sao nên cài phần mềm diệt virus?', options:['Để tăng tốc máy','Bảo vệ dữ liệu khỏi malware, ransomware và tấn công mạng','Tiết kiệm pin','Cải thiện chất lượng màn hình']},
+      {id:4, text:'Backup dữ liệu quan trọng nên được thực hiện:', options:['Chỉ khi máy sắp hỏng','Định kỳ và lưu ở nhiều nơi khác nhau','Một lần khi mua máy mới','Không cần nếu có antivirus']},
+      {id:5, text:'Khi máy tính bị chậm, bước đơn giản nhất cần thử là:', options:['Mua máy tính mới','Khởi động lại và kiểm tra ứng dụng chạy nền','Cài lại Windows ngay','Tăng độ sáng màn hình']},
     ]
   },
   { id:6, courseId:6, title:'Kiểm tra: Máy scan & Quản lý tài liệu số', timeLimit:15, passingScore:70,
     questions:[
-      {id:1, text:'OCR trong máy scan là công nghệ gì?', options:['Optical Color Recognition – nhận dạng màu','Optical Character Recognition – nhận dạng chữ thành văn bản số','Online Cloud Repository','Original Copy Resolution'], correct:1},
-      {id:2, text:'Máy scan ADF phù hợp cho loại công việc nào?', options:['Scan ảnh nghệ thuật chất lượng cao','Scan nhiều trang tài liệu liên tiếp tự động','Scan vật dày như sách','Scan phim âm bản'], correct:1},
-      {id:3, text:'DPI khi scan tài liệu văn bản thông thường nên là:', options:['72 DPI','150-300 DPI','600 DPI trở lên','DPI không ảnh hưởng'], correct:1},
-      {id:4, text:'Lợi ích của lưu tài liệu trên Cloud là:', options:['Tốc độ truy cập nhanh hơn ổ cứng','Truy cập từ mọi nơi, chia sẻ dễ dàng và sao lưu tự động','Tiết kiệm điện năng','Không cần internet'], correct:1},
-      {id:5, text:'Để số hóa hóa đơn và nhận dạng thông tin tự động, cần dùng:', options:['Scan PDF thông thường','OCR kết hợp AI để trích xuất dữ liệu','Chụp ảnh điện thoại','In lại hóa đơn'], correct:1},
+      {id:1, text:'OCR trong máy scan là công nghệ gì?', options:['Optical Color Recognition – nhận dạng màu','Optical Character Recognition – nhận dạng chữ thành văn bản số','Online Cloud Repository','Original Copy Resolution']},
+      {id:2, text:'Máy scan ADF phù hợp cho loại công việc nào?', options:['Scan ảnh nghệ thuật chất lượng cao','Scan nhiều trang tài liệu liên tiếp tự động','Scan vật dày như sách','Scan phim âm bản']},
+      {id:3, text:'DPI khi scan tài liệu văn bản thông thường nên là:', options:['72 DPI','150-300 DPI','600 DPI trở lên','DPI không ảnh hưởng']},
+      {id:4, text:'Lợi ích của lưu tài liệu trên Cloud là:', options:['Tốc độ truy cập nhanh hơn ổ cứng','Truy cập từ mọi nơi, chia sẻ dễ dàng và sao lưu tự động','Tiết kiệm điện năng','Không cần internet']},
+      {id:5, text:'Để số hóa hóa đơn và nhận dạng thông tin tự động, cần dùng:', options:['Scan PDF thông thường','OCR kết hợp AI để trích xuất dữ liệu','Chụp ảnh điện thoại','In lại hóa đơn']},
     ]
   },
   { id:7, courseId:7, title:'Kiểm tra: Máy hủy tài liệu', timeLimit:10, passingScore:70,
     questions:[
-      {id:1, text:'Tiêu chuẩn DIN 66399 quy định điều gì?', options:['Kích thước máy hủy','Mức độ bảo mật của việc hủy tài liệu (P-1 đến P-7)','Công suất điện của máy','Thương hiệu được chứng nhận'], correct:1},
-      {id:2, text:'Cấp độ bảo mật nào cao nhất theo DIN 66399?', options:['P-1','P-3','P-5','P-7'], correct:3},
-      {id:3, text:'Loại tài liệu nào KHÔNG nên cho vào máy hủy thông thường?', options:['Giấy A4','Tài liệu có ghim dập (kẹp kim)','Báo cáo kinh doanh','Phong bì giấy'], correct:1},
-      {id:4, text:'Khi nào cần dùng máy hủy cấp P-5 trở lên?', options:['Hủy tài liệu thông thường','Hủy tài liệu bí mật, thông tin tài chính nhạy cảm','Hủy báo cũ','Hủy giấy nháp'], correct:1},
-      {id:5, text:'Máy hủy tài liệu cần được bảo trì như thế nào?', options:['Không cần bảo trì','Tra dầu dao cắt định kỳ theo hướng dẫn','Thay dao cắt mỗi tháng','Chỉ bảo trì khi hỏng'], correct:1},
+      {id:1, text:'Tiêu chuẩn DIN 66399 quy định điều gì?', options:['Kích thước máy hủy','Mức độ bảo mật của việc hủy tài liệu (P-1 đến P-7)','Công suất điện của máy','Thương hiệu được chứng nhận']},
+      {id:2, text:'Cấp độ bảo mật nào cao nhất theo DIN 66399?', options:['P-1','P-3','P-5','P-7']},
+      {id:3, text:'Loại tài liệu nào KHÔNG nên cho vào máy hủy thông thường?', options:['Giấy A4','Tài liệu có ghim dập (kẹp kim)','Báo cáo kinh doanh','Phong bì giấy']},
+      {id:4, text:'Khi nào cần dùng máy hủy cấp P-5 trở lên?', options:['Hủy tài liệu thông thường','Hủy tài liệu bí mật, thông tin tài chính nhạy cảm','Hủy báo cũ','Hủy giấy nháp']},
+      {id:5, text:'Máy hủy tài liệu cần được bảo trì như thế nào?', options:['Không cần bảo trì','Tra dầu dao cắt định kỳ theo hướng dẫn','Thay dao cắt mỗi tháng','Chỉ bảo trì khi hỏng']},
     ]
   },
   { id:8, courseId:8, title:'Kiểm tra: Thiết bị họp trực tuyến', timeLimit:15, passingScore:70,
     questions:[
-      {id:1, text:'Camera hội nghị khác webcam thông thường ở điểm gì?', options:['Không có sự khác biệt','Góc rộng hơn, thu âm xa hơn và chất lượng video chuyên nghiệp hơn','Webcam đắt hơn','Chỉ dùng được với Zoom'], correct:1},
-      {id:2, text:'Loa hội nghị có tính năng quan trọng nào?', options:['Kết nối Bluetooth chỉ','Khử tiếng vang (echo cancellation) và tiếng ồn xung quanh','Âm lượng cực lớn','Chỉ nghe, không có micro'], correct:1},
-      {id:3, text:'Zoom Rooms là gì?', options:['Ứng dụng Zoom cho điện thoại','Giải pháp phòng họp tích hợp phần cứng và phần mềm Zoom','Phòng họp ảo metaverse','Công cụ đặt lịch họp'], correct:1},
-      {id:4, text:'Khi video bị lag trong cuộc họp, nguyên nhân phổ biến nhất là:', options:['Camera bị hỏng','Đường truyền internet không ổn định','Phòng họp quá sáng','Micro không hoạt động'], correct:1},
-      {id:5, text:'Băng thông tối thiểu cho cuộc họp video HD là:', options:['128 Kbps','512 Kbps','1-2 Mbps trở lên cho mỗi người','10 Mbps bắt buộc'], correct:2},
-      {id:6, text:'Màn hình tương tác (Interactive Display) trong phòng họp dùng để:', options:['Chỉ chiếu PowerPoint','Vẽ tay, chia sẻ nội dung và cộng tác real-time','Thay thế TV','Kết nối internet'], correct:1},
+      {id:1, text:'Camera hội nghị khác webcam thông thường ở điểm gì?', options:['Không có sự khác biệt','Góc rộng hơn, thu âm xa hơn và chất lượng video chuyên nghiệp hơn','Webcam đắt hơn','Chỉ dùng được với Zoom']},
+      {id:2, text:'Loa hội nghị có tính năng quan trọng nào?', options:['Kết nối Bluetooth chỉ','Khử tiếng vang (echo cancellation) và tiếng ồn xung quanh','Âm lượng cực lớn','Chỉ nghe, không có micro']},
+      {id:3, text:'Zoom Rooms là gì?', options:['Ứng dụng Zoom cho điện thoại','Giải pháp phòng họp tích hợp phần cứng và phần mềm Zoom','Phòng họp ảo metaverse','Công cụ đặt lịch họp']},
+      {id:4, text:'Khi video bị lag trong cuộc họp, nguyên nhân phổ biến nhất là:', options:['Camera bị hỏng','Đường truyền internet không ổn định','Phòng họp quá sáng','Micro không hoạt động']},
+      {id:5, text:'Băng thông tối thiểu cho cuộc họp video HD là:', options:['128 Kbps','512 Kbps','1-2 Mbps trở lên cho mỗi người','10 Mbps bắt buộc']},
+      {id:6, text:'Màn hình tương tác (Interactive Display) trong phòng họp dùng để:', options:['Chỉ chiếu PowerPoint','Vẽ tay, chia sẻ nội dung và cộng tác real-time','Thay thế TV','Kết nối internet']},
     ]
   },
   { id:9, courseId:9, title:'Kiểm tra: HDD Box – Bảo mật dữ liệu', timeLimit:15, passingScore:75,
     questions:[
-      {id:1, text:'Tại sao máy photocopy là rủi ro bảo mật?', options:['Phát ra bức xạ điện từ','Ổ cứng trong máy lưu lại hình ảnh tài liệu đã scan/copy','Kết nối internet không bảo mật','Mực chứa hóa chất độc'], correct:1},
-      {id:2, text:'HDD Box có chức năng gì?', options:['Tăng tốc độ in','Mã hóa và bảo vệ dữ liệu trên ổ cứng của máy photocopy','Lưu trữ giấy tờ vật lý','Kết nối WiFi'], correct:1},
-      {id:3, text:'Tiêu chuẩn AES 256-bit có mức độ bảo mật như thế nào?', options:['Thấp, dễ bị phá vỡ','Rất cao, được chính phủ và quân đội sử dụng','Chỉ phù hợp cho cá nhân','Không có ý nghĩa thực sự'], correct:1},
-      {id:4, text:'Khi hết hợp đồng thuê máy photocopy, cần xử lý HDD như thế nào?', options:['Để lại không cần lo ngại','Xóa dữ liệu theo tiêu chuẩn hoặc yêu cầu nhà cung cấp xử lý HDD','Chỉ cần format đơn giản','Đập vỡ là cách duy nhất'], correct:1},
-      {id:5, text:'Doanh nghiệp nào CẦN HDD Box nhất?', options:['Cửa hàng tạp hóa nhỏ','Văn phòng luật sư, ngân hàng, bệnh viện, cơ quan chính phủ','Chỉ công ty đa quốc gia','Tất cả đều không cần'], correct:1},
+      {id:1, text:'Tại sao máy photocopy là rủi ro bảo mật?', options:['Phát ra bức xạ điện từ','Ổ cứng trong máy lưu lại hình ảnh tài liệu đã scan/copy','Kết nối internet không bảo mật','Mực chứa hóa chất độc']},
+      {id:2, text:'HDD Box có chức năng gì?', options:['Tăng tốc độ in','Mã hóa và bảo vệ dữ liệu trên ổ cứng của máy photocopy','Lưu trữ giấy tờ vật lý','Kết nối WiFi']},
+      {id:3, text:'Tiêu chuẩn AES 256-bit có mức độ bảo mật như thế nào?', options:['Thấp, dễ bị phá vỡ','Rất cao, được chính phủ và quân đội sử dụng','Chỉ phù hợp cho cá nhân','Không có ý nghĩa thực sự']},
+      {id:4, text:'Khi hết hợp đồng thuê máy photocopy, cần xử lý HDD như thế nào?', options:['Để lại không cần lo ngại','Xóa dữ liệu theo tiêu chuẩn hoặc yêu cầu nhà cung cấp xử lý HDD','Chỉ cần format đơn giản','Đập vỡ là cách duy nhất']},
+      {id:5, text:'Doanh nghiệp nào CẦN HDD Box nhất?', options:['Cửa hàng tạp hóa nhỏ','Văn phòng luật sư, ngân hàng, bệnh viện, cơ quan chính phủ','Chỉ công ty đa quốc gia','Tất cả đều không cần']},
     ]
   },
   { id:10, courseId:10, title:'Kiểm tra: HP Advanced Print', timeLimit:20, passingScore:75,
     questions:[
-      {id:1, text:'HP Web Jetadmin được dùng để làm gì?', options:['In ảnh chất lượng cao','Quản lý tập trung nhiều thiết bị in HP trong mạng doanh nghiệp','Kết nối máy in với Internet','Thiết kế tài liệu in'], correct:1},
-      {id:2, text:'Pull Printing (in theo yêu cầu) là gì?', options:['In trực tiếp không cần máy tính','Bản in chỉ được in khi người dùng xác thực tại máy in','In nhiều bản cùng lúc','In qua đường dây điện thoại'], correct:1},
-      {id:3, text:'Lợi ích của Pull Printing là:', options:['Tăng tốc độ in','Bảo mật tài liệu, giảm lãng phí và tiết kiệm chi phí mực','Giảm số máy in','Không có lợi ích thực tế'], correct:1},
-      {id:4, text:'HP JetAdvantage Security Manager giúp:', options:['Tăng tốc độ in','Đảm bảo thiết bị HP tuân thủ chính sách bảo mật doanh nghiệp','Thiết kế form in','Quản lý kho mực'], correct:1},
-      {id:5, text:'HP Smart App hỗ trợ:', options:['Chỉ in từ điện thoại','In, scan, theo dõi mực và quản lý máy in từ thiết bị di động','Chỉ cho máy in HP gia đình','Không tương thích iOS'], correct:1},
+      {id:1, text:'HP Web Jetadmin được dùng để làm gì?', options:['In ảnh chất lượng cao','Quản lý tập trung nhiều thiết bị in HP trong mạng doanh nghiệp','Kết nối máy in với Internet','Thiết kế tài liệu in']},
+      {id:2, text:'Pull Printing (in theo yêu cầu) là gì?', options:['In trực tiếp không cần máy tính','Bản in chỉ được in khi người dùng xác thực tại máy in','In nhiều bản cùng lúc','In qua đường dây điện thoại']},
+      {id:3, text:'Lợi ích của Pull Printing là:', options:['Tăng tốc độ in','Bảo mật tài liệu, giảm lãng phí và tiết kiệm chi phí mực','Giảm số máy in','Không có lợi ích thực tế']},
+      {id:4, text:'HP JetAdvantage Security Manager giúp:', options:['Tăng tốc độ in','Đảm bảo thiết bị HP tuân thủ chính sách bảo mật doanh nghiệp','Thiết kế form in','Quản lý kho mực']},
+      {id:5, text:'HP Smart App hỗ trợ:', options:['Chỉ in từ điện thoại','In, scan, theo dõi mực và quản lý máy in từ thiết bị di động','Chỉ cho máy in HP gia đình','Không tương thích iOS']},
     ]
   },
   { id:11, courseId:11, title:'Kiểm tra: PaperCut – Quản lý in ấn', timeLimit:20, passingScore:75,
     questions:[
-      {id:1, text:'Quota trong PaperCut là gì?', options:['Báo cáo in hàng tháng','Giới hạn số trang in phân bổ cho người dùng/nhóm','Số máy in được quản lý','Chi phí tổng cộng'], correct:1},
-      {id:2, text:'PaperCut tích hợp với Active Directory để:', options:['Thay thế Active Directory','Đồng bộ người dùng và nhóm, phân quyền tự động','Quản lý password','Backup dữ liệu AD'], correct:1},
-      {id:3, text:'Tính năng "Find Me Printing" trong PaperCut là gì?', options:['Tìm kiếm máy in gần nhất','Người dùng gửi lệnh in một lần, lấy bản in tại bất kỳ máy nào','In từ điện thoại','Theo dõi vị trí máy in'], correct:1},
-      {id:4, text:'Cost Center trong PaperCut dùng để:', options:['Tính chi phí vật tư','Phân bổ chi phí in theo phòng ban, dự án hoặc khách hàng','Quản lý ngân sách IT','Theo dõi hóa đơn'], correct:1},
-      {id:5, text:'Chính sách in mặc định 2 mặt (Duplex) giúp:', options:['Tăng tốc độ in','Giảm 50% lượng giấy tiêu thụ và chi phí in ấn','Cải thiện chất lượng in','Bảo vệ máy in lâu hơn'], correct:1},
-      {id:6, text:'PaperCut MF và PaperCut NG khác nhau như thế nào?', options:['Không có sự khác biệt','MF hỗ trợ copy/scan trên MFP; NG chỉ quản lý máy in','NG đắt hơn MF','MF cho văn phòng nhỏ'], correct:1},
+      {id:1, text:'Quota trong PaperCut là gì?', options:['Báo cáo in hàng tháng','Giới hạn số trang in phân bổ cho người dùng/nhóm','Số máy in được quản lý','Chi phí tổng cộng']},
+      {id:2, text:'PaperCut tích hợp với Active Directory để:', options:['Thay thế Active Directory','Đồng bộ người dùng và nhóm, phân quyền tự động','Quản lý password','Backup dữ liệu AD']},
+      {id:3, text:'Tính năng "Find Me Printing" trong PaperCut là gì?', options:['Tìm kiếm máy in gần nhất','Người dùng gửi lệnh in một lần, lấy bản in tại bất kỳ máy nào','In từ điện thoại','Theo dõi vị trí máy in']},
+      {id:4, text:'Cost Center trong PaperCut dùng để:', options:['Tính chi phí vật tư','Phân bổ chi phí in theo phòng ban, dự án hoặc khách hàng','Quản lý ngân sách IT','Theo dõi hóa đơn']},
+      {id:5, text:'Chính sách in mặc định 2 mặt (Duplex) giúp:', options:['Tăng tốc độ in','Giảm 50% lượng giấy tiêu thụ và chi phí in ấn','Cải thiện chất lượng in','Bảo vệ máy in lâu hơn']},
+      {id:6, text:'PaperCut MF và PaperCut NG khác nhau như thế nào?', options:['Không có sự khác biệt','MF hỗ trợ copy/scan trên MFP; NG chỉ quản lý máy in','NG đắt hơn MF','MF cho văn phòng nhỏ']},
     ]
   },
   { id:12, courseId:12, title:'Kiểm tra: WXP & FUJIFILM/Ricoh MPS', timeLimit:20, passingScore:75,
     questions:[
-      {id:1, text:'MPS (Managed Print Services) là gì?', options:['Phần mềm quản lý máy in','Dịch vụ quản lý toàn diện hạ tầng in ấn bởi nhà cung cấp bên ngoài','Máy in đa chức năng','Tiêu chuẩn bảo mật in'], correct:1},
-      {id:2, text:'Follow-Me Print của Ricoh hoạt động như thế nào?', options:['Máy in theo sau người dùng','Người dùng xác thực tại bất kỳ máy Ricoh nào để lấy bản in','In tự động theo lịch','Theo dõi số lượng in real-time'], correct:1},
-      {id:3, text:'TCO (Total Cost of Ownership) bao gồm:', options:['Chỉ giá mua thiết bị','Tổng chi phí: thiết bị, mực, giấy, bảo trì và nhân lực trong vòng đời','Chỉ chi phí điện và mực','Phí phần mềm quản lý'], correct:1},
-      {id:4, text:'FUJIFILM Cloud Integration cho phép:', options:['In không cần mạng','Scan và lưu tài liệu trực tiếp lên cloud, chia sẻ và cộng tác','Tự động đặt mực','Kết nối với MES'], correct:1},
-      {id:5, text:'Lợi ích chính của giải pháp WXP là:', options:['Giảm xuống còn 1 máy in','Tối ưu quy trình in ấn, giảm chi phí và tăng bảo mật','Loại bỏ việc dùng giấy','Thay thế hệ thống email'], correct:1},
+      {id:1, text:'MPS (Managed Print Services) là gì?', options:['Phần mềm quản lý máy in','Dịch vụ quản lý toàn diện hạ tầng in ấn bởi nhà cung cấp bên ngoài','Máy in đa chức năng','Tiêu chuẩn bảo mật in']},
+      {id:2, text:'Follow-Me Print của Ricoh hoạt động như thế nào?', options:['Máy in theo sau người dùng','Người dùng xác thực tại bất kỳ máy Ricoh nào để lấy bản in','In tự động theo lịch','Theo dõi số lượng in real-time']},
+      {id:3, text:'TCO (Total Cost of Ownership) bao gồm:', options:['Chỉ giá mua thiết bị','Tổng chi phí: thiết bị, mực, giấy, bảo trì và nhân lực trong vòng đời','Chỉ chi phí điện và mực','Phí phần mềm quản lý']},
+      {id:4, text:'FUJIFILM Cloud Integration cho phép:', options:['In không cần mạng','Scan và lưu tài liệu trực tiếp lên cloud, chia sẻ và cộng tác','Tự động đặt mực','Kết nối với MES']},
+      {id:5, text:'Lợi ích chính của giải pháp WXP là:', options:['Giảm xuống còn 1 máy in','Tối ưu quy trình in ấn, giảm chi phí và tăng bảo mật','Loại bỏ việc dùng giấy','Thay thế hệ thống email']},
     ]
   },
   { id:13, courseId:13, title:'Kiểm tra: Kỹ năng tư vấn & Bán hàng', timeLimit:15, passingScore:70,
     questions:[
-      {id:1, text:'Bước đầu tiên trong quy trình bán hàng thiết bị văn phòng là:', options:['Báo giá ngay','Khảo sát nhu cầu và môi trường làm việc của khách hàng','Demo sản phẩm','Ký hợp đồng'], correct:1},
-      {id:2, text:'USP (Unique Selling Proposition) là gì?', options:['Giá bán đặc biệt','Điểm khác biệt và lợi thế nổi bật của sản phẩm so với đối thủ','Điều khoản hợp đồng','Chương trình khuyến mãi'], correct:1},
-      {id:3, text:'Khi khách hàng nói "Giá đắt hơn đối thủ", bạn nên:', options:['Giảm giá ngay','Giải thích giá trị gia tăng: bảo hành, hỗ trợ kỹ thuật, chất lượng dịch vụ','Phủ nhận so sánh','Kết thúc cuộc gặp'], correct:1},
-      {id:4, text:'Demo sản phẩm hiệu quả cần:', options:['Nói nhiều tính năng nhất có thể','Tập trung vào tính năng giải quyết đúng vấn đề của khách hàng đó','Chỉ demo tính năng đẹp nhất','Đọc từ catalogue'], correct:1},
-      {id:5, text:'Chăm sóc khách hàng sau bán hàng quan trọng vì:', options:['Chỉ để hoàn thiện quy trình','Tăng hài lòng, tạo cơ hội upsell và nhận nguồn khách referral','Bắt buộc theo pháp luật','Không quan trọng sau khi ký hợp đồng'], correct:1},
+      {id:1, text:'Bước đầu tiên trong quy trình bán hàng thiết bị văn phòng là:', options:['Báo giá ngay','Khảo sát nhu cầu và môi trường làm việc của khách hàng','Demo sản phẩm','Ký hợp đồng']},
+      {id:2, text:'USP (Unique Selling Proposition) là gì?', options:['Giá bán đặc biệt','Điểm khác biệt và lợi thế nổi bật của sản phẩm so với đối thủ','Điều khoản hợp đồng','Chương trình khuyến mãi']},
+      {id:3, text:'Khi khách hàng nói "Giá đắt hơn đối thủ", bạn nên:', options:['Giảm giá ngay','Giải thích giá trị gia tăng: bảo hành, hỗ trợ kỹ thuật, chất lượng dịch vụ','Phủ nhận so sánh','Kết thúc cuộc gặp']},
+      {id:4, text:'Demo sản phẩm hiệu quả cần:', options:['Nói nhiều tính năng nhất có thể','Tập trung vào tính năng giải quyết đúng vấn đề của khách hàng đó','Chỉ demo tính năng đẹp nhất','Đọc từ catalogue']},
+      {id:5, text:'Chăm sóc khách hàng sau bán hàng quan trọng vì:', options:['Chỉ để hoàn thiện quy trình','Tăng hài lòng, tạo cơ hội upsell và nhận nguồn khách referral','Bắt buộc theo pháp luật','Không quan trọng sau khi ký hợp đồng']},
     ]
   },
   { id:14, courseId:14, title:'Kiểm tra: Quy trình nội bộ', timeLimit:15, passingScore:80,
     questions:[
-      {id:1, text:'Bước đầu tiên khi nhận yêu cầu từ khách hàng là:', options:['Giao hàng ngay','Xác nhận yêu cầu, thu thập thông tin chi tiết và ghi vào hệ thống','Lập hóa đơn','Báo cáo giám đốc'], correct:1},
-      {id:2, text:'SLA (Service Level Agreement) là gì?', options:['Bảng lương nhân viên kỹ thuật','Cam kết về thời gian phản hồi và giải quyết sự cố với khách hàng','Quy trình an toàn lao động','Hợp đồng phần mềm'], correct:1},
-      {id:3, text:'Khi nhận khiếu nại từ khách hàng, thái độ đúng là:', options:['Phủ nhận lỗi ngay','Lắng nghe, ghi nhận, xin lỗi và cam kết giải quyết trong thời gian cụ thể','Chuyển ngay cho kỹ thuật','Yêu cầu khiếu nại bằng văn bản trước'], correct:1},
-      {id:4, text:'Biên bản bàn giao thiết bị cần có:', options:['Chỉ tên thiết bị','Thông tin thiết bị, ngày bàn giao, tình trạng, serial number và chữ ký hai bên','Chỉ chữ ký khách hàng','Không cần nếu có hóa đơn'], correct:1},
-      {id:5, text:'Thời gian bảo hành tiêu chuẩn thường là:', options:['30 ngày','3 tháng','12 tháng (1 năm) trở lên theo hợp đồng','5 năm bắt buộc'], correct:2},
+      {id:1, text:'Bước đầu tiên khi nhận yêu cầu từ khách hàng là:', options:['Giao hàng ngay','Xác nhận yêu cầu, thu thập thông tin chi tiết và ghi vào hệ thống','Lập hóa đơn','Báo cáo giám đốc']},
+      {id:2, text:'SLA (Service Level Agreement) là gì?', options:['Bảng lương nhân viên kỹ thuật','Cam kết về thời gian phản hồi và giải quyết sự cố với khách hàng','Quy trình an toàn lao động','Hợp đồng phần mềm']},
+      {id:3, text:'Khi nhận khiếu nại từ khách hàng, thái độ đúng là:', options:['Phủ nhận lỗi ngay','Lắng nghe, ghi nhận, xin lỗi và cam kết giải quyết trong thời gian cụ thể','Chuyển ngay cho kỹ thuật','Yêu cầu khiếu nại bằng văn bản trước']},
+      {id:4, text:'Biên bản bàn giao thiết bị cần có:', options:['Chỉ tên thiết bị','Thông tin thiết bị, ngày bàn giao, tình trạng, serial number và chữ ký hai bên','Chỉ chữ ký khách hàng','Không cần nếu có hóa đơn']},
+      {id:5, text:'Thời gian bảo hành tiêu chuẩn thường là:', options:['30 ngày','3 tháng','12 tháng (1 năm) trở lên theo hợp đồng','5 năm bắt buộc']},
     ]
   },
 ];
@@ -333,14 +328,10 @@ function getDB(key) { try { return JSON.parse(localStorage.getItem(key)) || []; 
 function setDB(key, data) { localStorage.setItem(key, JSON.stringify(data)); }
 
 function initDB() {
-  const storedVer = localStorage.getItem('vps_db_version');
-
-  // Khi version thay đổi: KHÔNG xóa data admin đã nhập.
-  // Chỉ update version tag và merge thêm categories/lessons còn thiếu.
   localStorage.setItem('vps_db_version', DB_VERSION);
 
-  // Chỉ khởi tạo nếu KEY chưa có (không ghi đè data đã save)
-  if (!localStorage.getItem(DB_KEYS.users))        setDB(DB_KEYS.users, DEFAULT_USERS);
+  // Chỉ khởi tạo cache cấu trúc nếu chưa có (KHÔNG seed mật khẩu/PII)
+  if (!localStorage.getItem(DB_KEYS.users))        setDB(DB_KEYS.users, []);
   if (!localStorage.getItem(DB_KEYS.courses))      setDB(DB_KEYS.courses, DEFAULT_COURSES);
   if (!localStorage.getItem(DB_KEYS.lessons))      setDB(DB_KEYS.lessons, DEFAULT_LESSONS);
   if (!localStorage.getItem(DB_KEYS.quizzes))      setDB(DB_KEYS.quizzes, DEFAULT_QUIZZES);
@@ -348,7 +339,7 @@ function initDB() {
   if (!localStorage.getItem(DB_KEYS.enrollments))  setDB(DB_KEYS.enrollments, []);
   if (!localStorage.getItem(DB_KEYS.progress))     setDB(DB_KEYS.progress, []);
 
-  // ── Smart merge categories: thêm category mới mà không xóa cái cũ ──
+  // Smart merge categories
   const storedCats = getDB(DB_KEYS.categories);
   if (!storedCats.length) {
     setDB(DB_KEYS.categories, DEFAULT_CATEGORIES);
@@ -362,55 +353,23 @@ function initDB() {
     if (changed) setDB(DB_KEYS.categories, storedCats);
   }
 
-  // ── Smart merge lessons: thêm field mới vào lesson cũ nếu thiếu ──
-  // (cần thiết khi cấu trúc lesson có trường mới: docUrl, interactiveQs)
-  const storedLessons = getDB(DB_KEYS.lessons);
-  let lessonChanged = false;
-  storedLessons.forEach(l => {
-    if (l.docUrl === undefined)         { l.docUrl = '';         lessonChanged = true; }
-    if (l.interactiveQs === undefined)  { l.interactiveQs = [];  lessonChanged = true; }
-  });
-  if (lessonChanged) setDB(DB_KEYS.lessons, storedLessons);
-
-  // ── Luôn đồng bộ thông tin admin & các tài khoản lãnh đạo đơn vị từ DEFAULT_USERS ──
+  // Strip mọi trường password còn sót trong localStorage cũ (SEC-01 & SEC-11 #8)
   const storedUsers = getDB(DB_KEYS.users);
-  let usersChanged = false;
-  DEFAULT_USERS.forEach(du => {
-    const idx = storedUsers.findIndex(u => u.id === du.id || u.email.toLowerCase() === du.email.toLowerCase());
-    if (idx < 0) {
-      storedUsers.push(du);
-      usersChanged = true;
-    } else {
-      if (!storedUsers[idx].unit) {
-        storedUsers[idx].unit = du.unit || 'Văn phòng VPS';
-        usersChanged = true;
-      }
-      if (du.id === 1) {
-        storedUsers[idx].email    = du.email;
-        storedUsers[idx].password = du.password;
-        storedUsers[idx].name     = du.name;
-        storedUsers[idx].role     = 'admin';
-        storedUsers[idx].unit     = 'Toàn Tập đoàn';
-        usersChanged = true;
-      }
-    }
-  });
-  // Đảm bảo mọi user cũ đều có trường unit
-  storedUsers.forEach(u => {
-    if (!u.unit) {
-      u.unit = ['admin', 'ceo', 'general_director'].includes(u.role) ? 'Toàn Tập đoàn' : 'Văn phòng VPS';
-      usersChanged = true;
-    }
-  });
-  if (usersChanged) setDB(DB_KEYS.users, storedUsers);
+  if (storedUsers.some(u => u && (u.password !== undefined || u.passwordHash !== undefined))) {
+    const cleaned = storedUsers.map(u => {
+      if (!u) return u;
+      const { password, passwordHash, ...safe } = u;
+      return safe;
+    });
+    setDB(DB_KEYS.users, cleaned);
+  }
 }
-
 
 // Expose globals for admin.js usage
 window.DB_KEYS = DB_KEYS;
 window._setDB  = setDB;
 
-// ─── User CRUD ────────────────────────────────────────────────
+// ─── User CRUD (Lưu an toàn không có password ở localStorage, đồng bộ Server) ──
 const UserDB = {
   getAll: () => getDB(DB_KEYS.users),
   getById: (id) => getDB(DB_KEYS.users).find(u => String(u.id) === String(id)),
@@ -421,46 +380,53 @@ const UserDB = {
   create: (data) => {
     const users = getDB(DB_KEYS.users);
     const cleanEmail = (data.email || '').trim().toLowerCase();
-    const cleanPass = (data.password || '').trim();
     const existingIdx = users.findIndex(x => (x.email || '').trim().toLowerCase() === cleanEmail);
-    const u = {
+    const id = existingIdx >= 0 ? users[existingIdx].id : Date.now();
+    const serverPayload = {
       ...data,
+      id,
       email: cleanEmail,
-      password: cleanPass,
-      id: existingIdx >= 0 ? users[existingIdx].id : Date.now(),
       status: data.status || 'active',
       createdAt: new Date().toISOString().split('T')[0]
     };
-    if (existingIdx >= 0) users[existingIdx] = u;
-    else users.push(u);
+    // Không lưu password vào localStorage (SEC-01)
+    const { password, passwordHash, ...safeUser } = serverPayload;
+    if (existingIdx >= 0) users[existingIdx] = safeUser;
+    else users.push(safeUser);
     setDB(DB_KEYS.users, users);
-    if (window.CloudDB) window.CloudDB.push({ upsertUser: u, users });
-    return u;
+    if (window.CloudDB) window.CloudDB.push({ upsertUser: serverPayload });
+    return safeUser;
   },
   update: (id, data) => {
     const users = getDB(DB_KEYS.users);
     const i = users.findIndex(u => String(u.id) === String(id));
     if (i < 0) return null;
-    if (data.email) data.email = data.email.trim().toLowerCase();
-    if (data.password) data.password = data.password.trim();
-    users[i] = { ...users[i], ...data };
+    const cleanData = { ...data };
+    if (cleanData.email) cleanData.email = cleanData.email.trim().toLowerCase();
+    const serverPayload = { ...users[i], ...cleanData, id: users[i].id };
+    const { password, passwordHash, ...safeUser } = serverPayload;
+    users[i] = safeUser;
     setDB(DB_KEYS.users, users);
-    if (window.CloudDB) window.CloudDB.push({ upsertUser: users[i], users });
-    return users[i];
+    if (window.CloudDB) window.CloudDB.push({ upsertUser: serverPayload });
+    return safeUser;
   },
-  delete: (id) => {
+  delete: (id, cascadeDelete = false) => {
     const users = getDB(DB_KEYS.users);
-    const target = users.find(u => String(u.id) === String(id));
     const filtered = users.filter(u => String(u.id) !== String(id));
     setDB(DB_KEYS.users, filtered);
-    if (window.CloudDB) window.CloudDB.push({ deleteUserId: id, deleteUserEmail: target ? target.email : '', users: filtered, replaceUsers: true });
+    if (cascadeDelete) {
+      setDB(DB_KEYS.enrollments, getDB(DB_KEYS.enrollments).filter(e => String(e.userId) !== String(id)));
+      setDB(DB_KEYS.progress, getDB(DB_KEYS.progress).filter(p => String(p.userId) !== String(id)));
+      setDB(DB_KEYS.results, getDB(DB_KEYS.results).filter(r => String(r.userId) !== String(id)));
+    }
+    if (window.CloudDB) window.CloudDB.push({ deleteUserId: id, cascadeDelete });
   },
 };
 
 // ─── Course CRUD ──────────────────────────────────────────────
 const CourseDB = {
   getAll: () => getDB(DB_KEYS.courses),
-  getById: (id) => getDB(DB_KEYS.courses).find(c => c.id === parseInt(id)),
+  getById: (id) => getDB(DB_KEYS.courses).find(c => c.id === parseInt(id, 10)),
   getByRole: (role, unit) => getDB(DB_KEYS.courses).filter(c => {
     if (c.status !== 'active') return false;
     if (['admin', 'ceo', 'general_director'].includes(role)) return true;
@@ -469,72 +435,89 @@ const CourseDB = {
     return roleAllowed && unitAllowed;
   }),
   create: (data) => { const courses = getDB(DB_KEYS.courses); const c = { ...data, id: Date.now(), enrollCount: 0, createdAt: new Date().toISOString().split('T')[0] }; courses.push(c); setDB(DB_KEYS.courses, courses); if (window.CloudDB) window.CloudDB.push({ courses }); return c; },
-  update: (id, data) => { const courses = getDB(DB_KEYS.courses); const i = courses.findIndex(c => c.id === parseInt(id)); if (i < 0) return null; courses[i] = { ...courses[i], ...data }; setDB(DB_KEYS.courses, courses); if (window.CloudDB) window.CloudDB.push({ courses }); return courses[i]; },
-  delete: (id) => { const courses = getDB(DB_KEYS.courses).filter(c => c.id !== parseInt(id)); setDB(DB_KEYS.courses, courses); if (window.CloudDB) window.CloudDB.push({ courses }); },
+  update: (id, data) => { const courses = getDB(DB_KEYS.courses); const i = courses.findIndex(c => c.id === parseInt(id, 10)); if (i < 0) return null; courses[i] = { ...courses[i], ...data }; setDB(DB_KEYS.courses, courses); if (window.CloudDB) window.CloudDB.push({ courses }); return courses[i]; },
+  delete: (id) => {
+    const cid = parseInt(id, 10);
+    setDB(DB_KEYS.courses, getDB(DB_KEYS.courses).filter(c => c.id !== cid));
+    setDB(DB_KEYS.lessons, getDB(DB_KEYS.lessons).filter(l => l.courseId !== cid));
+    setDB(DB_KEYS.quizzes, getDB(DB_KEYS.quizzes).filter(q => q.courseId !== cid));
+    setDB(DB_KEYS.enrollments, getDB(DB_KEYS.enrollments).filter(e => e.courseId !== cid));
+    setDB(DB_KEYS.progress, getDB(DB_KEYS.progress).filter(p => p.courseId !== cid));
+    setDB(DB_KEYS.results, getDB(DB_KEYS.results).filter(r => r.courseId !== cid));
+    if (window.CloudDB) window.CloudDB.push({ deleteCourseId: cid });
+  },
 };
 
 // ─── Lesson CRUD ──────────────────────────────────────────────
 const LessonDB = {
   getAll: () => getDB(DB_KEYS.lessons),
-  getById: (id) => getDB(DB_KEYS.lessons).find(l => l.id === parseInt(id)),
-  getByCourse: (courseId) => getDB(DB_KEYS.lessons).filter(l => l.courseId === parseInt(courseId)).sort((a,b) => a.order - b.order),
+  getById: (id) => getDB(DB_KEYS.lessons).find(l => l.id === parseInt(id, 10)),
+  getByCourse: (courseId) => getDB(DB_KEYS.lessons).filter(l => l.courseId === parseInt(courseId, 10)).sort((a,b) => a.order - b.order),
   create: (data) => { const l = getDB(DB_KEYS.lessons); const n = { ...data, id: Date.now() }; l.push(n); setDB(DB_KEYS.lessons, l); if (window.CloudDB) window.CloudDB.push({ lessons: l }); return n; },
-  update: (id, data) => { const l = getDB(DB_KEYS.lessons); const i = l.findIndex(x => x.id === parseInt(id)); if (i < 0) return null; l[i] = { ...l[i], ...data }; setDB(DB_KEYS.lessons, l); if (window.CloudDB) window.CloudDB.push({ lessons: l }); return l[i]; },
-  delete: (id) => { const l = getDB(DB_KEYS.lessons).filter(l => l.id !== parseInt(id)); setDB(DB_KEYS.lessons, l); if (window.CloudDB) window.CloudDB.push({ lessons: l }); },
+  update: (id, data) => { const l = getDB(DB_KEYS.lessons); const i = l.findIndex(x => x.id === parseInt(id, 10)); if (i < 0) return null; l[i] = { ...l[i], ...data }; setDB(DB_KEYS.lessons, l); if (window.CloudDB) window.CloudDB.push({ lessons: l }); return l[i]; },
+  delete: (id) => { const l = getDB(DB_KEYS.lessons).filter(l => l.id !== parseInt(id, 10)); setDB(DB_KEYS.lessons, l); if (window.CloudDB) window.CloudDB.push({ lessons: l }); },
 };
 
 // ─── Quiz CRUD ────────────────────────────────────────────────
 const QuizDB = {
   getAll: () => getDB(DB_KEYS.quizzes),
-  getByCourse: (courseId) => getDB(DB_KEYS.quizzes).find(q => q.courseId === parseInt(courseId)),
-  getById: (id) => getDB(DB_KEYS.quizzes).find(q => q.id === parseInt(id)),
+  getByCourse: (courseId) => getDB(DB_KEYS.quizzes).find(q => q.courseId === parseInt(courseId, 10)),
+  getById: (id) => getDB(DB_KEYS.quizzes).find(q => q.id === parseInt(id, 10)),
   create: (data) => { const q = getDB(DB_KEYS.quizzes); const n = { ...data, id: Date.now() }; q.push(n); setDB(DB_KEYS.quizzes, q); if (window.CloudDB) window.CloudDB.push({ quizzes: q }); return n; },
-  update: (id, data) => { const q = getDB(DB_KEYS.quizzes); const i = q.findIndex(x => x.id === parseInt(id)); if (i < 0) return null; q[i] = { ...q[i], ...data }; setDB(DB_KEYS.quizzes, q); if (window.CloudDB) window.CloudDB.push({ quizzes: q }); return q[i]; },
-  delete: (id) => { const q = getDB(DB_KEYS.quizzes).filter(q => q.id !== parseInt(id)); setDB(DB_KEYS.quizzes, q); if (window.CloudDB) window.CloudDB.push({ quizzes: q }); },
+  update: (id, data) => { const q = getDB(DB_KEYS.quizzes); const i = q.findIndex(x => x.id === parseInt(id, 10)); if (i < 0) return null; q[i] = { ...q[i], ...data }; setDB(DB_KEYS.quizzes, q); if (window.CloudDB) window.CloudDB.push({ quizzes: q }); return q[i]; },
+  delete: (id) => { const q = getDB(DB_KEYS.quizzes).filter(q => q.id !== parseInt(id, 10)); setDB(DB_KEYS.quizzes, q); if (window.CloudDB) window.CloudDB.push({ quizzes: q }); },
 };
 
-// ─── Results ─────────────────────────────────────────────────
+// ─── Results (Lưu cache kết quả từ Server, không ghi đè mất lịch sử) ──
 const ResultDB = {
   getAll: () => getDB(DB_KEYS.results),
   getByUser: (userId) => getDB(DB_KEYS.results).filter(r => String(r.userId) === String(userId)),
-  getByCourse: (courseId) => getDB(DB_KEYS.results).filter(r => r.courseId === parseInt(courseId)),
-  getUserCourseResult: (userId, courseId) => getDB(DB_KEYS.results).find(r => String(r.userId) === String(userId) && r.courseId === parseInt(courseId)),
-  save: (data) => {
+  getByCourse: (courseId) => getDB(DB_KEYS.results).filter(r => r.courseId === parseInt(courseId, 10)),
+  getUserCourseResult: (userId, courseId) => getDB(DB_KEYS.results).find(r => String(r.userId) === String(userId) && r.courseId === parseInt(courseId, 10)),
+  saveLocal: (serverResult) => {
+    if (!serverResult) return null;
     const results = getDB(DB_KEYS.results);
-    const i = results.findIndex(r => String(r.userId) === String(data.userId) && r.courseId === data.courseId);
-    const n = { ...data, id: i >= 0 ? results[i].id : Date.now(), submittedAt: new Date().toISOString() };
-    if (i >= 0) results[i] = n; else results.push(n);
+    const i = results.findIndex(r => String(r.userId) === String(serverResult.userId) && Number(r.courseId) === Number(serverResult.courseId));
+    if (i >= 0) results[i] = serverResult;
+    else results.push(serverResult);
     setDB(DB_KEYS.results, results);
-    if (window.CloudDB) window.CloudDB.push({ results });
-    return n;
+    return serverResult;
   },
 };
 
 // ─── Progress ─────────────────────────────────────────────────
 const ProgressDB = {
-  get: (userId, courseId) => getDB(DB_KEYS.progress).find(p => String(p.userId) === String(userId) && p.courseId === parseInt(courseId)) || { completedLessons: [] },
+  get: (userId, courseId) => getDB(DB_KEYS.progress).find(p => String(p.userId) === String(userId) && p.courseId === parseInt(courseId, 10)) || { completedLessons: [] },
   markComplete: (userId, courseId, lessonId) => {
+    const cid = parseInt(courseId, 10);
+    const lid = parseInt(lessonId, 10);
     const all = getDB(DB_KEYS.progress);
-    const i = all.findIndex(p => String(p.userId) === String(userId) && p.courseId === parseInt(courseId));
-    if (i >= 0) { if (!all[i].completedLessons.includes(lessonId)) all[i].completedLessons.push(lessonId); all[i].lastActivity = new Date().toISOString(); }
-    else all.push({ userId: parseInt(userId), courseId: parseInt(courseId), completedLessons: [lessonId], lastActivity: new Date().toISOString() });
+    const i = all.findIndex(p => String(p.userId) === String(userId) && p.courseId === cid);
+    if (i >= 0) {
+      if (!all[i].completedLessons.includes(lid)) all[i].completedLessons.push(lid);
+      all[i].lastActivity = new Date().toISOString();
+    } else {
+      all.push({ userId, courseId: cid, completedLessons: [lid], lastActivity: new Date().toISOString() });
+    }
     setDB(DB_KEYS.progress, all);
-    if (window.CloudDB) window.CloudDB.push({ progress: all });
+    if (window.CloudDB) window.CloudDB.push({ completeLesson: { courseId: cid, lessonId: lid } });
   },
 };
 
 // ─── Enrollment ───────────────────────────────────────────────
 const EnrollmentDB = {
   getAll: () => getDB(DB_KEYS.enrollments),
-  isEnrolled: (userId, courseId) => getDB(DB_KEYS.enrollments).some(e => String(e.userId) === String(userId) && e.courseId === parseInt(courseId)),
+  isEnrolled: (userId, courseId) => getDB(DB_KEYS.enrollments).some(e => String(e.userId) === String(userId) && e.courseId === parseInt(courseId, 10)),
   enroll: (userId, courseId) => {
+    const cid = parseInt(courseId, 10);
     const e = getDB(DB_KEYS.enrollments);
-    if (!e.some(x => String(x.userId) === String(userId) && x.courseId === parseInt(courseId))) {
-      e.push({ userId: parseInt(userId), courseId: parseInt(courseId), enrolledAt: new Date().toISOString() });
+    if (!e.some(x => String(x.userId) === String(userId) && x.courseId === cid)) {
+      e.push({ id: Date.now(), userId, courseId: cid, enrolledAt: new Date().toISOString() });
       setDB(DB_KEYS.enrollments, e);
-      const courses = getDB(DB_KEYS.courses); const i = courses.findIndex(c => c.id === parseInt(courseId));
+      const courses = getDB(DB_KEYS.courses);
+      const i = courses.findIndex(c => c.id === cid);
       if (i >= 0) { courses[i].enrollCount = (courses[i].enrollCount || 0) + 1; setDB(DB_KEYS.courses, courses); }
-      if (window.CloudDB) window.CloudDB.push({ enrollments: e, courses });
+      if (window.CloudDB) window.CloudDB.push({ enrollCourseId: cid });
     }
   },
   getByUser: (userId) => getDB(DB_KEYS.enrollments).filter(e => String(e.userId) === String(userId)),
@@ -543,105 +526,55 @@ const EnrollmentDB = {
 // ─── Category CRUD ────────────────────────────────────────────
 const CategoryDB = {
   getAll: () => getDB(DB_KEYS.categories),
-  getById: (id) => getDB(DB_KEYS.categories).find(c => c.id === parseInt(id)),
+  getById: (id) => getDB(DB_KEYS.categories).find(c => c.id === parseInt(id, 10)),
   create: (data) => { const c = getDB(DB_KEYS.categories); const n = { ...data, id: Date.now() }; c.push(n); setDB(DB_KEYS.categories, c); if (window.CloudDB) window.CloudDB.push({ categories: c }); return n; },
-  update: (id, data) => { const c = getDB(DB_KEYS.categories); const i = c.findIndex(x => x.id === parseInt(id)); if (i < 0) return null; c[i] = { ...c[i], ...data }; setDB(DB_KEYS.categories, c); if (window.CloudDB) window.CloudDB.push({ categories: c }); return c[i]; },
-  delete: (id) => { const c = getDB(DB_KEYS.categories).filter(c => c.id !== parseInt(id)); setDB(DB_KEYS.categories, c); if (window.CloudDB) window.CloudDB.push({ categories: c }); },
+  update: (id, data) => { const c = getDB(DB_KEYS.categories); const i = c.findIndex(x => x.id === parseInt(id, 10)); if (i < 0) return null; c[i] = { ...c[i], ...data }; setDB(DB_KEYS.categories, c); if (window.CloudDB) window.CloudDB.push({ categories: c }); return c[i]; },
+  delete: (id) => { const c = getDB(DB_KEYS.categories).filter(c => c.id !== parseInt(id, 10)); setDB(DB_KEYS.categories, c); if (window.CloudDB) window.CloudDB.push({ categories: c }); },
 };
 
-// ─── Cloud Database Sync Engine (Đồng bộ đa thiết bị) ─────────
+// ─── Authenticated Cloud Database Sync Engine ─────────────────
 const CloudDB = {
   _syncing: false,
+  _auditLogs: [],
 
-  // Tạo token đăng nhập/kích hoạt tài khoản qua Link (dự phòng offline/cross-device)
-  encodeInviteToken(user) {
-    try {
-      const payload = {
-        id: user.id,
-        name: user.name,
-        email: (user.email || '').trim().toLowerCase(),
-        password: user.password,
-        role: user.role || 'employee_new',
-        unit: user.unit || 'Văn phòng VPS',
-        phone: user.phone || '',
-        department: user.department || '',
-        status: user.status || 'active',
-        createdAt: user.createdAt || new Date().toISOString().split('T')[0]
-      };
-      return btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
-    } catch (e) {
-      return '';
-    }
+  getAuditLogs() {
+    return this._auditLogs || [];
   },
 
-  decodeInviteToken(tokenStr) {
-    try {
-      const jsonStr = decodeURIComponent(escape(atob(tokenStr.trim())));
-      const u = JSON.parse(jsonStr);
-      if (u && u.email && u.password) return u;
-      return null;
-    } catch (e) {
-      return null;
-    }
-  },
-
-  // Kéo dữ liệu mới nhất từ Cloud về trình duyệt hiện tại
+  // Kéo dữ liệu ĐÃ XÁC THỰC & PHÂN QUYỀN từ Server về (FN-02: đồng bộ chuẩn, xóa user là mất ngay trên mọi máy)
   async pull() {
     try {
-      const res = await fetch('/api/db?t=' + Date.now(), { cache: 'no-store' });
+      const res = await fetch('/api/db?t=' + Date.now(), {
+        cache: 'no-store',
+        credentials: 'include'
+      });
+      if (res.status === 401) {
+        return false;
+      }
       if (!res.ok) return false;
       const json = await res.json();
       if (!json || !json.ok || !json.data) return false;
       const cloud = json.data;
 
-      // 1. Merge Users (ưu tiên tài khoản trên Cloud + tài khoản mặc định)
-      if (Array.isArray(cloud.users) && cloud.users.length > 0) {
-        const localUsers = getDB(DB_KEYS.users);
-        const map = new Map();
-        DEFAULT_USERS.forEach(u => map.set(u.email.trim().toLowerCase(), { ...u }));
-        localUsers.forEach(u => {
-          if (u && u.email) map.set(u.email.trim().toLowerCase(), { ...u });
-        });
-        cloud.users.forEach(u => {
-          if (u && u.email) {
-            const k = u.email.trim().toLowerCase();
-            map.set(k, { ...(map.get(k) || {}), ...u, email: k });
-          }
-        });
-        setDB(DB_KEYS.users, Array.from(map.values()));
-      } else {
-        // Nếu Cloud chưa có danh sách user, đẩy danh sách hiện tại lên Cloud
-        this.push({ users: getDB(DB_KEYS.users) });
+      // 1. Thay thế hoàn toàn danh sách Users theo đúng dữ liệu server (sửa triệt để FN-02!)
+      if (Array.isArray(cloud.users)) {
+        setDB(DB_KEYS.users, cloud.users);
       }
 
-      // 2. Sync Courses, Lessons, Quizzes, Categories nếu trên Cloud đã có cập nhật
-      if (Array.isArray(cloud.courses) && cloud.courses.length) setDB(DB_KEYS.courses, cloud.courses);
-      if (Array.isArray(cloud.lessons) && cloud.lessons.length) setDB(DB_KEYS.lessons, cloud.lessons);
-      if (Array.isArray(cloud.quizzes) && cloud.quizzes.length) setDB(DB_KEYS.quizzes, cloud.quizzes);
+      // 2. Đồng bộ Courses, Lessons, Quizzes, Categories, Settings
+      if (Array.isArray(cloud.courses)) setDB(DB_KEYS.courses, cloud.courses);
+      if (Array.isArray(cloud.lessons)) setDB(DB_KEYS.lessons, cloud.lessons);
+      if (Array.isArray(cloud.quizzes)) setDB(DB_KEYS.quizzes, cloud.quizzes);
       if (Array.isArray(cloud.categories) && cloud.categories.length) setDB(DB_KEYS.categories, cloud.categories);
       if (cloud.settings && typeof cloud.settings === 'object') {
         localStorage.setItem('vps_site_settings', JSON.stringify(cloud.settings));
       }
 
-      // 3. Merge Results, Enrollments, Progress
-      if (Array.isArray(cloud.results) && cloud.results.length) {
-        const rMap = new Map();
-        getDB(DB_KEYS.results).forEach(r => rMap.set(`${r.userId}_${r.courseId}`, r));
-        cloud.results.forEach(r => rMap.set(`${r.userId}_${r.courseId}`, r));
-        setDB(DB_KEYS.results, Array.from(rMap.values()));
-      }
-      if (Array.isArray(cloud.enrollments) && cloud.enrollments.length) {
-        const eMap = new Map();
-        getDB(DB_KEYS.enrollments).forEach(e => eMap.set(`${e.userId}_${e.courseId}`, e));
-        cloud.enrollments.forEach(e => eMap.set(`${e.userId}_${e.courseId}`, e));
-        setDB(DB_KEYS.enrollments, Array.from(eMap.values()));
-      }
-      if (Array.isArray(cloud.progress) && cloud.progress.length) {
-        const pMap = new Map();
-        getDB(DB_KEYS.progress).forEach(p => pMap.set(`${p.userId}_${p.courseId}`, p));
-        cloud.progress.forEach(p => pMap.set(`${p.userId}_${p.courseId}`, p));
-        setDB(DB_KEYS.progress, Array.from(pMap.values()));
-      }
+      // 3. Thay thế Results, Enrollments, Progress theo chuẩn Server
+      if (Array.isArray(cloud.results)) setDB(DB_KEYS.results, cloud.results);
+      if (Array.isArray(cloud.enrollments)) setDB(DB_KEYS.enrollments, cloud.enrollments);
+      if (Array.isArray(cloud.progress)) setDB(DB_KEYS.progress, cloud.progress);
+      if (Array.isArray(cloud.auditLogs)) this._auditLogs = cloud.auditLogs;
 
       window.dispatchEvent(new CustomEvent('vps-cloud-synced'));
       return true;
@@ -650,23 +583,20 @@ const CloudDB = {
     }
   },
 
-  // Đẩy thay đổi từ máy hiện tại lên Cloud
+  // Đẩy thay đổi hợp lệ lên Server (yêu cầu HttpOnly cookie)
   async push(payload) {
     try {
       const res = await fetch('/api/db', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload || {
-          users: getDB(DB_KEYS.users),
-          courses: getDB(DB_KEYS.courses),
-          lessons: getDB(DB_KEYS.lessons),
-          quizzes: getDB(DB_KEYS.quizzes),
-          categories: getDB(DB_KEYS.categories),
-          results: getDB(DB_KEYS.results),
-          enrollments: getDB(DB_KEYS.enrollments),
-          progress: getDB(DB_KEYS.progress),
-        })
+        credentials: 'include',
+        body: JSON.stringify(payload || {})
       });
+      if (res.status === 401 || res.status === 403) {
+        const err = await res.json().catch(() => ({}));
+        if (typeof showToast === 'function' && err.error) showToast(err.error, 'error');
+        return false;
+      }
       return res.ok;
     } catch (e) {
       return false;
@@ -699,9 +629,5 @@ const LEVEL_COLORS = { 'Cơ bản': '#10b981', 'Trung cấp': '#f59e0b', 'Nâng 
 function formatDate(s) { if (!s) return '—'; const d = new Date(s); return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`; }
 function generateStars(r) { let s = ''; for (let i = 0; i < Math.floor(r); i++) s += '★'; if (r % 1 >= 0.5) s += '☆'; return s; }
 
-// Init
+// Init local cache structure (chỉ pull khi đang có phiên đăng nhập)
 initDB();
-// Tự động đồng bộ dữ liệu từ Cloud về trình duyệt khi tải trang
-if (typeof window !== 'undefined' && window.CloudDB) {
-  window.CloudDB.pull();
-}

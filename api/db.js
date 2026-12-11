@@ -1,163 +1,288 @@
 // ============================================================
-// VPS Academy – Cloud Database Sync API (Vercel Serverless Function)
-// Đồng bộ dữ liệu Người dùng, Khóa học, Bài kiểm tra & Kết quả
-// giữa máy Admin và tất cả thiết bị/trình duyệt của nhân sự.
+// VPS Academy – Authenticated Cloud Database Sync API (/api/db)
+// Khắc phục: SEC-01, SEC-02, SEC-03, SEC-09, ARC-01, FN-02, DA-02
+// Deny-by-default: Mọi request GET/POST đều yêu cầu phiên hợp lệ.
 // ============================================================
 
+const sec = require('./_lib/security');
+
 module.exports = async function handler(req, res) {
-  // CORS headers
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-
-  if (req.method === 'OPTIONS') {
-    return res.status(200).end();
-  }
-
-  const gistId = process.env.VPS_GIST_ID;
-  const ghToken = process.env.VPS_GH_TOKEN;
-
-  if (!gistId || !ghToken) {
-    return res.status(503).json({
-      ok: false,
-      error: 'Cloud Database chưa được cấu hình (Missing VPS_GIST_ID / VPS_GH_TOKEN)'
-    });
-  }
-
-  const gistApiUrl = `https://api.github.com/gists/${gistId}`;
-  const ghHeaders = {
-    'Authorization': `Bearer ${ghToken}`,
-    'Accept': 'application/vnd.github+json',
-    'User-Agent': 'VPS-Academy-CloudSync/2.6',
-    'X-GitHub-Api-Version': '2022-11-28'
-  };
-
-  async function readCloudDB() {
-    const r = await fetch(gistApiUrl, { headers: ghHeaders, cache: 'no-store' });
-    if (!r.ok) {
-      throw new Error(`GitHub Gist read failed: ${r.status}`);
-    }
-    const gist = await r.json();
-    const file = gist.files && gist.files['vps_cloud_db.json'];
-    if (!file || !file.content) {
-      return { users: [], courses: null, lessons: null, quizzes: null, categories: null, results: [], enrollments: [], progress: [], settings: null };
-    }
-    try {
-      return JSON.parse(file.content);
-    } catch {
-      return { users: [], courses: null, lessons: null, quizzes: null, categories: null, results: [], enrollments: [], progress: [], settings: null };
-    }
-  }
-
-  async function writeCloudDB(dbObj) {
-    dbObj.updatedAt = new Date().toISOString();
-    const r = await fetch(gistApiUrl, {
-      method: 'PATCH',
-      headers: { ...ghHeaders, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        files: {
-          'vps_cloud_db.json': {
-            content: JSON.stringify(dbObj)
-          }
-        }
-      })
-    });
-    if (!r.ok) {
-      throw new Error(`GitHub Gist write failed: ${r.status}`);
-    }
-    return dbObj;
-  }
+  sec.applySecurityHeaders(req, res);
+  if (req.method === 'OPTIONS') return res.status(200).end();
 
   try {
-    if (req.method === 'GET') {
-      const db = await readCloudDB();
-      return res.status(200).json({ ok: true, data: db });
+    // ── Bắt buộc xác thực cho mọi thao tác trên /api/db ────────
+    const auth = await sec.authenticateRequest(req);
+    if (!auth.ok) {
+      return res.status(401).json({ ok: false, error: auth.error });
     }
 
+    const actor = auth.user;
+    const db = auth.db;
+
+    // ── GET /api/db: Trả về dữ liệu ĐÃ PHÂN QUYỀN & LÀM SẠCH ──
+    if (req.method === 'GET') {
+      const isFull = sec.hasFullAccess(actor);
+      const isUnitDir = sec.isUnitDirector(actor);
+      const isManager = isFull || isUnitDir;
+
+      const allUsers = Array.isArray(db.users) ? db.users : [];
+      const allCourses = Array.isArray(db.courses) ? db.courses : null;
+      const allLessons = Array.isArray(db.lessons) ? db.lessons : null;
+      const allQuizzes = Array.isArray(db.quizzes) ? db.quizzes : null;
+      const allResults = Array.isArray(db.results) ? db.results : [];
+      const allEnrollments = Array.isArray(db.enrollments) ? db.enrollments : [];
+      const allProgress = Array.isArray(db.progress) ? db.progress : [];
+
+      // 1. Lọc danh sách Users theo phạm vi quyền (luôn bỏ password/passwordHash!)
+      let scopedUsers = [];
+      if (isFull) {
+        scopedUsers = allUsers.map(sec.sanitizeUser);
+      } else if (isUnitDir) {
+        scopedUsers = allUsers
+          .filter(u => u && (String(u.id) === String(actor.id) || (u.unit || '') === (actor.unit || '')))
+          .map(sec.sanitizeUser);
+      } else {
+        scopedUsers = [sec.sanitizeUser(actor)];
+      }
+
+      const scopedUserIds = new Set(scopedUsers.map(u => String(u.id)));
+
+      // 2. Lọc khóa học, bài học, quiz (học viên KHÔNG bao giờ nhận đáp án `correct`!)
+      const scopedCourses = allCourses
+        ? (isFull ? allCourses : allCourses.filter(c => sec.canAccessCourse(actor, c)))
+        : null;
+      const allowedCourseIds = scopedCourses ? new Set(scopedCourses.map(c => Number(c.id))) : null;
+
+      let scopedLessons = allLessons;
+      if (scopedLessons && !isFull && allowedCourseIds) {
+        scopedLessons = scopedLessons.filter(l => allowedCourseIds.has(Number(l.courseId)));
+      }
+      if (scopedLessons && !isFull) {
+        scopedLessons = sec.stripLessonAnswers(scopedLessons);
+      }
+
+      let scopedQuizzes = allQuizzes;
+      if (scopedQuizzes && !isFull && allowedCourseIds) {
+        scopedQuizzes = scopedQuizzes.filter(q => allowedCourseIds.has(Number(q.courseId)));
+      }
+      if (scopedQuizzes && !isFull) {
+        scopedQuizzes = sec.stripQuizAnswers(scopedQuizzes);
+      }
+
+      // 3. Lọc Results, Enrollments, Progress theo phạm vi quyền
+      const scopedResults = isFull
+        ? allResults
+        : allResults.filter(r => scopedUserIds.has(String(r.userId)));
+      const scopedEnrollments = isFull
+        ? allEnrollments
+        : allEnrollments.filter(e => scopedUserIds.has(String(e.userId)));
+      const scopedProgress = isFull
+        ? allProgress
+        : allProgress.filter(p => scopedUserIds.has(String(p.userId)));
+
+      return res.status(200).json({
+        ok: true,
+        data: {
+          users: scopedUsers,
+          courses: scopedCourses,
+          lessons: scopedLessons,
+          quizzes: scopedQuizzes,
+          categories: db.categories || null,
+          results: scopedResults,
+          enrollments: scopedEnrollments,
+          progress: scopedProgress,
+          settings: db.settings || null,
+          auditLogs: isManager ? (db.auditLogs || []).slice(0, 50) : [],
+          updatedAt: db.updatedAt || null
+        }
+      });
+    }
+
+    // ── POST /api/db: Kiểm tra quyền chặt chẽ cho từng thao tác ──
     if (req.method === 'POST') {
-      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-      const current = await readCloudDB();
+      const body = sec.parseBody(req);
+      const isFull = sec.hasFullAccess(actor);
+      const isUnitDir = sec.isUnitDirector(actor);
+      let mutated = false;
 
-      // 1. Merge / Update Users
-      if (Array.isArray(body.users)) {
-        if (body.replaceUsers === true) {
-          current.users = body.users;
-        } else {
-          const map = new Map();
-          (current.users || []).forEach(u => {
-            if (u && u.email) map.set(u.email.trim().toLowerCase(), u);
-          });
-          body.users.forEach(u => {
-            if (u && u.email) {
-              const key = u.email.trim().toLowerCase();
-              map.set(key, { ...(map.get(key) || {}), ...u, email: key });
-            }
-          });
-          current.users = Array.from(map.values());
-        }
-      }
-
-      // Single user upsert or delete
+      // 1. Quản lý tài khoản (chỉ Admin/CEO/TGĐ và Giám đốc Đơn vị trong phạm vi đơn vị)
       if (body.upsertUser && body.upsertUser.email) {
-        const u = body.upsertUser;
-        const cleanEmail = u.email.trim().toLowerCase();
-        const list = Array.isArray(current.users) ? current.users : [];
-        const idx = list.findIndex(x => String(x.id) === String(u.id) || (x.email || '').trim().toLowerCase() === cleanEmail);
-        if (idx >= 0) {
-          list[idx] = { ...list[idx], ...u, email: cleanEmail };
-        } else {
-          list.push({ ...u, email: cleanEmail });
+        if (!isFull && !isUnitDir) {
+          return res.status(403).json({ ok: false, error: 'Bạn không có quyền quản lý tài khoản' });
         }
-        current.users = list;
-      }
+        const u = body.upsertUser;
+        const cleanEmail = String(u.email).trim().toLowerCase();
+        const targetRole = u.role || 'employee_new';
+        const targetUnit = isUnitDir ? actor.unit : (u.unit || 'Văn phòng VPS');
 
-      if (body.deleteUserId !== undefined) {
-        const delId = String(body.deleteUserId);
-        const delEmail = (body.deleteUserEmail || '').trim().toLowerCase();
-        current.users = (current.users || []).filter(u =>
-          String(u.id) !== delId && (!delEmail || (u.email || '').trim().toLowerCase() !== delEmail)
-        );
-      }
+        // Giám đốc đơn vị không được tạo/nâng quyền Admin/CEO/TGĐ hoặc sửa user ngoài đơn vị
+        if (isUnitDir && (sec.FULL_ACCESS_ROLES.includes(targetRole) || targetRole === 'unit_director')) {
+          return res.status(403).json({ ok: false, error: 'Giám đốc đơn vị chỉ được cấp quyền Nhân viên hoặc Khách hàng trong đơn vị mình' });
+        }
 
-      // 2. Update Courses / Lessons / Quizzes / Categories / Settings if provided
-      if (Array.isArray(body.courses)) current.courses = body.courses;
-      if (Array.isArray(body.lessons)) current.lessons = body.lessons;
-      if (Array.isArray(body.quizzes)) current.quizzes = body.quizzes;
-      if (Array.isArray(body.categories)) current.categories = body.categories;
-      if (body.settings && typeof body.settings === 'object') current.settings = body.settings;
+        const list = Array.isArray(db.users) ? db.users : [];
+        const idx = list.findIndex(x => String(x.id) === String(u.id) || (x.email || '').trim().toLowerCase() === cleanEmail);
 
-      // 3. Merge Results, Enrollments, Progress (so student results sync back to Admin)
-      if (Array.isArray(body.results)) {
-        const rMap = new Map();
-        (current.results || []).forEach(r => rMap.set(`${r.userId}_${r.courseId}`, r));
-        body.results.forEach(r => rMap.set(`${r.userId}_${r.courseId}`, r));
-        current.results = Array.from(rMap.values());
-      }
-      if (Array.isArray(body.enrollments)) {
-        const eMap = new Map();
-        (current.enrollments || []).forEach(e => eMap.set(`${e.userId}_${e.courseId}`, e));
-        body.enrollments.forEach(e => eMap.set(`${e.userId}_${e.courseId}`, e));
-        current.enrollments = Array.from(eMap.values());
-      }
-      if (Array.isArray(body.progress)) {
-        const pMap = new Map();
-        (current.progress || []).forEach(p => pMap.set(`${p.userId}_${p.courseId}`, p));
-        body.progress.forEach(p => {
-          const key = `${p.userId}_${p.courseId}`;
-          const prev = pMap.get(key);
-          if (prev) {
-            const mergedLessons = Array.from(new Set([...(prev.completedLessons || []), ...(p.completedLessons || [])]));
-            pMap.set(key, { ...prev, ...p, completedLessons: mergedLessons });
-          } else {
-            pMap.set(key, p);
+        if (idx >= 0) {
+          const existing = list[idx];
+          if (isUnitDir && (existing.unit !== actor.unit || sec.FULL_ACCESS_ROLES.includes(existing.role))) {
+            return res.status(403).json({ ok: false, error: 'Không có quyền chỉnh sửa tài khoản ngoài đơn vị' });
           }
-        });
-        current.progress = Array.from(pMap.values());
+
+          const updated = {
+            ...existing,
+            name: u.name !== undefined ? String(u.name).trim() : existing.name,
+            email: cleanEmail,
+            role: targetRole,
+            unit: targetUnit,
+            phone: u.phone !== undefined ? String(u.phone).trim() : (existing.phone || ''),
+            department: u.department !== undefined ? String(u.department).trim() : (existing.department || ''),
+            status: u.status || existing.status || 'active',
+            updatedAt: new Date().toISOString()
+          };
+
+          // Nếu có mật khẩu mới → băm scrypt và tăng tokenVersion để hủy phiên cũ
+          if (u.password && String(u.password).trim()) {
+            updated.passwordHash = sec.hashPassword(String(u.password).trim());
+            delete updated.password;
+            updated.tokenVersion = (existing.tokenVersion || 1) + 1;
+          }
+          // Nếu đổi trạng thái sang khóa/inactive hoặc đổi role → tăng tokenVersion (FN-11)
+          if (updated.status !== existing.status || updated.role !== existing.role) {
+            updated.tokenVersion = (updated.tokenVersion || existing.tokenVersion || 1) + 1;
+          }
+
+          list[idx] = updated;
+          sec.appendAuditLog(db, actor, 'USER_UPDATE', `Cập nhật tài khoản ${cleanEmail} (${updated.role} - ${updated.unit} - ${updated.status})`);
+        } else {
+          if (!u.password || !String(u.password).trim()) {
+            return res.status(400).json({ ok: false, error: 'Vui lòng nhập mật khẩu cho tài khoản mới' });
+          }
+          const created = {
+            id: u.id || Date.now(),
+            name: String(u.name || '').trim(),
+            email: cleanEmail,
+            passwordHash: sec.hashPassword(String(u.password).trim()),
+            role: targetRole,
+            unit: targetUnit,
+            phone: String(u.phone || '').trim(),
+            department: String(u.department || '').trim(),
+            avatar: '',
+            status: u.status || 'active',
+            tokenVersion: 1,
+            createdAt: new Date().toISOString().split('T')[0],
+            updatedAt: new Date().toISOString()
+          };
+          list.push(created);
+          sec.appendAuditLog(db, actor, 'USER_CREATE', `Tạo tài khoản ${cleanEmail} (${created.role} - ${created.unit})`);
+        }
+        db.users = list;
+        mutated = true;
       }
 
-      const saved = await writeCloudDB(current);
-      return res.status(200).json({ ok: true, data: saved });
+      // 2. Xóa tài khoản (FN-02 & DA-02: xóa chuẩn đồng bộ trên server)
+      if (body.deleteUserId !== undefined) {
+        if (!isFull && !isUnitDir) {
+          return res.status(403).json({ ok: false, error: 'Bạn không có quyền xóa tài khoản' });
+        }
+        const delId = String(body.deleteUserId);
+        if (delId === String(actor.id)) {
+          return res.status(400).json({ ok: false, error: 'Không thể tự xóa tài khoản đang đăng nhập' });
+        }
+        const target = (db.users || []).find(u => String(u.id) === delId);
+        if (target) {
+          if (isUnitDir && (target.unit !== actor.unit || sec.FULL_ACCESS_ROLES.includes(target.role) || target.role === 'unit_director')) {
+            return res.status(403).json({ ok: false, error: 'Không có quyền xóa tài khoản này' });
+          }
+          db.users = (db.users || []).filter(u => String(u.id) !== delId);
+          // Dọn dữ liệu liên quan nếu có yêu cầu cascade
+          if (body.cascadeDelete) {
+            db.enrollments = (db.enrollments || []).filter(e => String(e.userId) !== delId);
+            db.progress = (db.progress || []).filter(p => String(p.userId) !== delId);
+            db.results = (db.results || []).filter(r => String(r.userId) !== delId);
+          }
+          sec.appendAuditLog(db, actor, 'USER_DELETE', `Xóa tài khoản ${target.email} (ID: ${delId})`);
+          mutated = true;
+        }
+      }
+
+      // 3. Quản lý Khóa học, Bài học, Quiz, Danh mục, Cài đặt (chỉ Toàn quyền Tập đoàn)
+      if (Array.isArray(body.courses) || Array.isArray(body.lessons) || Array.isArray(body.quizzes) || Array.isArray(body.categories) || (body.settings && typeof body.settings === 'object')) {
+        if (!isFull) {
+          return res.status(403).json({ ok: false, error: 'Chỉ Admin/CEO/Tổng Giám đốc mới có quyền chỉnh sửa nội dung đào tạo' });
+        }
+        if (Array.isArray(body.courses)) { db.courses = body.courses; mutated = true; }
+        if (Array.isArray(body.lessons)) { db.lessons = body.lessons; mutated = true; }
+        if (Array.isArray(body.quizzes)) { db.quizzes = body.quizzes; mutated = true; }
+        if (Array.isArray(body.categories)) { db.categories = body.categories; mutated = true; }
+        if (body.settings && typeof body.settings === 'object') { db.settings = body.settings; mutated = true; }
+        sec.appendAuditLog(db, actor, 'CONTENT_UPDATE', 'Cập nhật danh mục / khóa học / bài học / bài kiểm tra');
+      }
+
+      // 4. Cascade xóa khóa học (FN-09 / DA-02)
+      if (body.deleteCourseId !== undefined) {
+        if (!isFull) return res.status(403).json({ ok: false, error: 'Không có quyền xóa khóa học' });
+        const cid = parseInt(body.deleteCourseId, 10);
+        if (Array.isArray(db.courses)) db.courses = db.courses.filter(c => Number(c.id) !== cid);
+        if (Array.isArray(db.lessons)) db.lessons = db.lessons.filter(l => Number(l.courseId) !== cid);
+        if (Array.isArray(db.quizzes)) db.quizzes = db.quizzes.filter(q => Number(q.courseId) !== cid);
+        if (Array.isArray(db.enrollments)) db.enrollments = db.enrollments.filter(e => Number(e.courseId) !== cid);
+        if (Array.isArray(db.progress)) db.progress = db.progress.filter(p => Number(p.courseId) !== cid);
+        if (Array.isArray(db.results)) db.results = db.results.filter(r => Number(r.courseId) !== cid);
+        sec.appendAuditLog(db, actor, 'COURSE_DELETE', `Xóa khóa học ID ${cid} và toàn bộ dữ liệu liên quan`);
+        mutated = true;
+      }
+
+      // 5. Ghi danh khóa học (Enroll) – chỉ cho phép chính userId đang đăng nhập
+      if (body.enrollCourseId !== undefined) {
+        const cid = parseInt(body.enrollCourseId, 10);
+        const course = (db.courses || []).find(c => Number(c.id) === cid);
+        if (course && !sec.canAccessCourse(actor, course)) {
+          return res.status(403).json({ ok: false, error: 'Bạn không có quyền ghi danh khóa học này' });
+        }
+        if (!Array.isArray(db.enrollments)) db.enrollments = [];
+        const exists = db.enrollments.some(e => String(e.userId) === String(actor.id) && Number(e.courseId) === cid);
+        if (!exists) {
+          db.enrollments.push({ id: Date.now(), userId: actor.id, courseId: cid, enrolledAt: new Date().toISOString() });
+          if (course) course.enrollCount = (course.enrollCount || 0) + 1;
+          mutated = true;
+        }
+      }
+
+      // 6. Ghi nhận tiến độ hoàn thành bài học – chỉ cho phép chính userId đang đăng nhập
+      if (body.completeLesson && body.completeLesson.courseId && body.completeLesson.lessonId) {
+        const cid = parseInt(body.completeLesson.courseId, 10);
+        const lid = parseInt(body.completeLesson.lessonId, 10);
+        const course = (db.courses || []).find(c => Number(c.id) === cid);
+        if (course && !sec.canAccessCourse(actor, course)) {
+          return res.status(403).json({ ok: false, error: 'Bạn không có quyền học khóa này' });
+        }
+        if (!Array.isArray(db.progress)) db.progress = [];
+        const pIdx = db.progress.findIndex(p => String(p.userId) === String(actor.id) && Number(p.courseId) === cid);
+        if (pIdx >= 0) {
+          if (!Array.isArray(db.progress[pIdx].completedLessons)) db.progress[pIdx].completedLessons = [];
+          if (!db.progress[pIdx].completedLessons.includes(lid)) {
+            db.progress[pIdx].completedLessons.push(lid);
+          }
+          db.progress[pIdx].lastActivity = new Date().toISOString();
+        } else {
+          db.progress.push({
+            id: Date.now(),
+            userId: actor.id,
+            courseId: cid,
+            completedLessons: [lid],
+            lastActivity: new Date().toISOString()
+          });
+        }
+        mutated = true;
+      }
+
+      if (mutated) {
+        await sec.writeCloudDB(db);
+      }
+
+      return res.status(200).json({ ok: true });
     }
 
     return res.status(405).json({ ok: false, error: 'Method not allowed' });

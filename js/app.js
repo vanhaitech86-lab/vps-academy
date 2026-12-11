@@ -44,18 +44,18 @@ function buildCourseCard(course, currentUser) {
     <div class="course-card fade-in-up" onclick="window.location='course-detail.html?id=${course.id}'">
       <div class="course-thumb">
         <div style="width:100%;height:100%;background:linear-gradient(135deg,${catColor},${catColor}aa);display:flex;align-items:center;justify-content:center;font-size:52px;">
-          ${category ? category.icon : '📚'}
+          ${escHtml(category ? category.icon : '📚')}
         </div>
         <div class="course-thumb-overlay"></div>
         <div class="course-play-btn">▶</div>
-        <span class="course-level-badge" style="background:${levelColor};color:white;">${course.level}</span>
+        <span class="course-level-badge" style="background:${levelColor};color:white;">${escHtml(course.level)}</span>
       </div>
       <div class="course-body">
-        <div class="course-category" style="color:${catColor}">${catName}</div>
-        <div class="course-title">${course.title}</div>
-        <div class="course-instructor">${course.instructor}</div>
+        <div class="course-category" style="color:${catColor}">${escHtml(catName)}</div>
+        <div class="course-title">${escHtml(course.title)}</div>
+        <div class="course-instructor">${escHtml(course.instructor)}</div>
         <div class="course-meta">
-          <div class="course-meta-item"><span class="mi">🕐</span>${course.duration}</div>
+          <div class="course-meta-item"><span class="mi">🕐</span>${escHtml(course.duration)}</div>
           <div class="course-meta-item"><span class="mi">📚</span>${course.totalLessons} bài học</div>
         </div>
         <div class="course-rating">
@@ -128,7 +128,7 @@ window.filterCourses = function(catId, el) {
   renderCourseGrid(filtered, user);
 };
 
-// ─── Load Courses Page ─────────────────────────────────────────
+// ─── Load Courses Page (Hỗ trợ ?my=1 cho "Khóa học của tôi" – FN-08) ──
 function loadCoursesPage() {
   const user = Auth.getCurrentUser();
   const allCourses = user ? CourseDB.getByRole(user.role, user.unit) : [];
@@ -137,16 +137,23 @@ function loadCoursesPage() {
   const searchQ = (params.get('q') || '').toLowerCase();
   const catFilter = params.get('cat') || '';
   const levelFilter = params.get('level') || '';
+  const myOnly = params.get('my') === '1';
 
   let filtered = allCourses;
+  if (myOnly && user) {
+    const enrolledIds = new Set(EnrollmentDB.getByUser(user.id).map(e => Number(e.courseId)));
+    filtered = filtered.filter(c => enrolledIds.has(Number(c.id)));
+    const pageTitle = document.querySelector('h1');
+    if (pageTitle) pageTitle.textContent = '📚 Khóa học của tôi & Lịch sử học tập';
+  }
   if (searchQ) filtered = filtered.filter(c => c.title.toLowerCase().includes(searchQ) || c.description.toLowerCase().includes(searchQ) || c.instructor.toLowerCase().includes(searchQ));
-  if (catFilter) filtered = filtered.filter(c => c.categoryId === parseInt(catFilter));
+  if (catFilter) filtered = filtered.filter(c => c.categoryId === parseInt(catFilter, 10));
   if (levelFilter) filtered = filtered.filter(c => c.level === levelFilter);
 
   // Category filter
   const catSelect = document.getElementById('catFilter');
   if (catSelect) {
-    catSelect.innerHTML = `<option value="">Tất cả danh mục</option>` + categories.map(c => `<option value="${c.id}" ${c.id == catFilter ? 'selected' : ''}>${c.name}</option>`).join('');
+    catSelect.innerHTML = `<option value="">Tất cả danh mục</option>` + categories.map(c => `<option value="${c.id}" ${c.id == catFilter ? 'selected' : ''}>${escHtml(c.name)}</option>`).join('');
     catSelect.addEventListener('change', applyFilters);
   }
 
@@ -202,32 +209,36 @@ function loadCourseDetail() {
 
   document.title = `${course.title} – VPS Academy`;
 
-  setElHTML('courseTitle', course.title);
-  setElHTML('courseDesc', course.description);
-  setElHTML('courseInstructor', `👨‍🏫 ${course.instructor}`);
-  setElHTML('courseDuration', `🕐 ${course.duration}`);
-  setElHTML('courseLessons', `📚 ${course.totalLessons} bài học`);
-  setElHTML('courseLevel', `📊 ${course.level}`);
-  setElHTML('courseRating', `⭐ ${course.rating}/5`);
-  setElHTML('courseCategory', category ? category.name : '');
-  setElHTML('courseEnrollCount', `👥 ${course.enrollCount} học viên`);
+  setElText('courseTitle', course.title);
+  setElText('courseDesc', course.description);
+  setElText('courseInstructor', `👨‍🏫 ${course.instructor}`);
+  setElText('courseDuration', `🕐 ${course.duration}`);
+  setElText('courseLessons', `📚 ${lessons.length || course.totalLessons} bài học`);
+  setElText('courseLevel', `📊 ${course.level}`);
+  setElText('courseRating', `⭐ ${course.rating}/5`);
+  setElText('courseCategory', category ? category.name : '');
+  setElText('courseEnrollCount', `👥 ${course.enrollCount} học viên`);
 
   // Tags
   const tagsCont = document.getElementById('courseTags');
-  if (tagsCont && course.tags) tagsCont.innerHTML = course.tags.map(t => `<span class="tag">#${t}</span>`).join('');
+  if (tagsCont && course.tags) tagsCont.innerHTML = course.tags.map(t => `<span class="tag">#${escHtml(t)}</span>`).join('');
 
   // Allowed roles
   const rolesEl = document.getElementById('courseRoles');
   if (rolesEl) {
-    rolesEl.innerHTML = course.allowedRoles.map(r => `<span class="pill" style="background:${ROLE_COLORS[r]}22;color:${ROLE_COLORS[r]};margin-right:6px;">${ROLE_LABELS[r]}</span>`).join('');
+    rolesEl.innerHTML = (course.allowedRoles || []).map(r => `<span class="pill" style="background:${ROLE_COLORS[r] || '#0284c7'}22;color:${ROLE_COLORS[r] || '#0284c7'};margin-right:6px;">${escHtml(ROLE_LABELS[r] || r)}</span>`).join('');
   }
+
+  // Kiểm tra đã hoàn thành đủ 100% bài học chưa (SEC-07)
+  const completedCount = lessons.filter(l => (progress.completedLessons || []).includes(l.id)).length;
+  const allLessonsDone = Auth.hasFullAccess(user) || lessons.length === 0 || completedCount >= lessons.length;
 
   // Enroll button
   const enrollBtn = document.getElementById('enrollBtn');
   if (enrollBtn) {
     if (!user) {
       enrollBtn.textContent = '🔐 Đăng nhập để học';
-      enrollBtn.onclick = () => window.location.href = 'auth.html?redirect=' + encodeURIComponent(window.location.href);
+      enrollBtn.onclick = () => window.location.href = 'auth.html?redirect=' + encodeURIComponent(window.location.pathname + window.location.search);
     } else if (!canAccess) {
       enrollBtn.textContent = '🔒 Không có quyền truy cập';
       enrollBtn.disabled = true;
@@ -236,32 +247,35 @@ function loadCourseDetail() {
       enrollBtn.textContent = '▶ Tiếp tục học';
       enrollBtn.onclick = () => {
         const firstLesson = lessons[0];
-        if (firstLesson) window.location.href = `lesson.html?course=${courseId}&lesson=${firstLesson.id}`;
+        if (firstLesson) window.location.href = `lesson.html?course=${course.id}&lesson=${firstLesson.id}`;
       };
       enrollBtn.classList.add('enrolled');
     } else {
       enrollBtn.textContent = '✅ Đăng ký khóa học';
       enrollBtn.onclick = () => {
-        EnrollmentDB.enroll(user.id, courseId);
+        EnrollmentDB.enroll(user.id, course.id);
         showToast('Đã đăng ký khóa học thành công!', 'success');
-        setTimeout(() => window.location.reload(), 800);
+        setTimeout(() => window.location.reload(), 600);
       };
     }
   }
 
-  // Quiz button
+  // Quiz button (SEC-07: chỉ mở khóa khi đã hoàn thành đủ bài học)
   const quizBtn = document.getElementById('quizBtn');
   if (quizBtn) {
-    if (!user || !canAccess) { quizBtn.style.display = 'none'; }
-    else if (!enrolled) { quizBtn.style.display = 'none'; }
+    if (!user || !canAccess || !enrolled) { quizBtn.style.display = 'none'; }
     else {
       quizBtn.style.display = 'flex';
       if (existingResult) {
-        quizBtn.innerHTML = `📊 Xem kết quả (${existingResult.score}%)`;
-        quizBtn.onclick = () => window.location.href = `quiz.html?course=${courseId}&review=1`;
+        quizBtn.textContent = `📊 Xem kết quả (${existingResult.bestScore ?? existingResult.score}%)`;
+        quizBtn.onclick = () => window.location.href = `quiz.html?course=${course.id}&review=1`;
+      } else if (!allLessonsDone) {
+        quizBtn.textContent = `🔒 Hoàn thành ${completedCount}/${lessons.length} bài để thi`;
+        quizBtn.disabled = true;
+        quizBtn.style.opacity = '0.6';
       } else {
-        quizBtn.innerHTML = `📝 Làm bài kiểm tra`;
-        quizBtn.onclick = () => window.location.href = `quiz.html?course=${courseId}`;
+        quizBtn.textContent = `📝 Làm bài kiểm tra`;
+        quizBtn.onclick = () => window.location.href = `quiz.html?course=${course.id}`;
       }
     }
   }
@@ -269,34 +283,34 @@ function loadCourseDetail() {
   // Lesson list
   const lessonListEl = document.getElementById('lessonList');
   if (lessonListEl) {
-    const pct = Math.round((progress.completedLessons.length / Math.max(course.totalLessons, 1)) * 100);
+    const pct = Math.round((completedCount / Math.max(lessons.length, 1)) * 100);
     lessonListEl.innerHTML = `
       <div class="lesson-list-header">
         <span class="lesson-list-title">📋 Nội dung khóa học</span>
         ${enrolled ? `<span style="font-size:13px;color:var(--gray-500)">Hoàn thành: ${pct}%</span>` : ''}
       </div>
       ${lessons.map((l, i) => {
-        const done = progress.completedLessons.includes(l.id);
+        const done = (progress.completedLessons || []).includes(l.id);
         const canOpen = user && canAccess && enrolled;
         return `
-          <div class="lesson-item ${done ? 'completed' : ''}" onclick="${canOpen ? `window.location='lesson.html?course=${courseId}&lesson=${l.id}'` : ''}">
+          <div class="lesson-item ${done ? 'completed' : ''}" onclick="${canOpen ? `window.location='lesson.html?course=${course.id}&lesson=${l.id}'` : ''}">
             <div class="lesson-num">${done ? '✓' : i + 1}</div>
             <div class="lesson-info">
-              <div class="lesson-name">${l.title}</div>
-              <div class="lesson-dur">🕐 ${l.duration}${l.docName ? ' · 📄 Có tài liệu' : ''}</div>
+              <div class="lesson-name">${escHtml(l.title)}</div>
+              <div class="lesson-dur">🕐 ${escHtml(l.duration)}${l.docName ? ' · 📄 Có tài liệu' : ''}</div>
             </div>
             ${done ? '<span class="lesson-check">✅</span>' : (canOpen ? '<span style="color:var(--gray-400);font-size:18px;">›</span>' : '<span style="font-size:16px;">🔒</span>')}
           </div>`;
       }).join('')}
       ${quiz ? `
-        <div class="lesson-item" style="background:rgba(245,166,35,.05);border-left:3px solid var(--secondary);" 
-          onclick="${user && enrolled ? `window.location='quiz.html?course=${courseId}'` : ''}">
+        <div class="lesson-item" style="background:rgba(245,166,35,.05);border-left:3px solid var(--secondary);${(!allLessonsDone && !existingResult) ? 'opacity:.65;cursor:not-allowed;' : ''}"
+          onclick="${user && canAccess && enrolled && (allLessonsDone || existingResult) ? `window.location='quiz.html?course=${course.id}'` : `showToast('Vui lòng hoàn thành đủ ${lessons.length}/${lessons.length} bài học để mở khóa bài kiểm tra!', 'warning')`}">
           <div class="lesson-num" style="background:var(--secondary);color:white;">📝</div>
           <div class="lesson-info">
-            <div class="lesson-name">${quiz.title}</div>
-            <div class="lesson-dur">⏱ ${quiz.timeLimit} phút · ${quiz.questions.length} câu hỏi</div>
+            <div class="lesson-name">${escHtml(quiz.title)}</div>
+            <div class="lesson-dur">⏱ ${quiz.timeLimit} phút · ${(quiz.questions || []).length} câu hỏi${!allLessonsDone ? ` · 🔒 Cần hoàn thành ${lessons.length} bài học` : ''}</div>
           </div>
-          ${existingResult ? `<span class="pill" style="background:var(--success);color:white;">${existingResult.score}%</span>` : '<span style="color:var(--secondary);font-size:18px;">›</span>'}
+          ${existingResult ? `<span class="pill" style="background:var(--success);color:white;">${existingResult.bestScore ?? existingResult.score}%</span>` : (allLessonsDone ? '<span style="color:var(--secondary);font-size:18px;">›</span>' : '<span>🔒</span>')}
         </div>` : ''}`;
   }
 

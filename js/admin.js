@@ -307,15 +307,15 @@ function renderUsersRows(users) {
     return `
     <tr id="user-row-${u.id}">
       <td><div class="user-cell">
-        <div class="avatar" style="background:${ROLE_COLORS[u.role] || '#0054a6'}">${(u.name || 'U').charAt(0)}</div>
-        <div><div class="u-name">${u.name}</div><div class="u-email">${u.email}</div></div>
+        <div class="avatar" style="background:${ROLE_COLORS[u.role] || '#0054a6'}">${escHtml((u.name || 'U').charAt(0))}</div>
+        <div><div class="u-name">${escHtml(u.name)}</div><div class="u-email">${escHtml(u.email)}</div></div>
       </div></td>
-      <td><span class="badge" style="background:${(ROLE_COLORS[u.role]||'#0054a6')}18;color:${ROLE_COLORS[u.role]||'#0054a6'};font-weight:700;">${ROLE_LABELS[u.role] || u.role}</span></td>
-      <td><strong style="font-size:12.5px;color:#00356b;">🏢 ${u.unit || 'Văn phòng VPS'}</strong></td>
-      <td style="font-size:13px;">${u.department || '–'}</td>
-      <td><span class="badge badge-${u.status}">${u.status === 'active' ? '✅ Hoạt động' : '❌ Vô hiệu'}</span></td>
+      <td><span class="badge" style="background:${(ROLE_COLORS[u.role]||'#0054a6')}18;color:${ROLE_COLORS[u.role]||'#0054a6'};font-weight:700;">${escHtml(ROLE_LABELS[u.role] || u.role)}</span></td>
+      <td><strong style="font-size:12.5px;color:#00356b;">🏢 ${escHtml(u.unit || 'Văn phòng VPS')}</strong></td>
+      <td style="font-size:13px;">${escHtml(u.department || '–')}</td>
+      <td><span class="badge badge-${escHtml(u.status)}">${u.status === 'active' ? '✅ Hoạt động' : '❌ Vô hiệu'}</span></td>
       <td><div class="action-btns">
-        <button type="button" class="action-btn view" onclick="copyUserLoginInvite(${u.id})" title="Sao chép Link & Thông tin đăng nhập gửi cho nhân sự">🔗 Gửi TK</button>
+        <button type="button" class="action-btn view" onclick="copyUserLoginInvite(${u.id})" title="Sao chép Link đăng nhập gửi cho nhân sự">🔗 Gửi Link</button>
         ${canEdit ? `<button type="button" class="action-btn edit" onclick="openUserModal(${u.id})">✏️ Sửa</button>` : ''}
         ${canDelete ? `<button type="button" class="action-btn del" onclick="deleteUser(${u.id})">🗑️ Xóa</button>` : ''}
       </div></td>
@@ -323,21 +323,21 @@ function renderUsersRows(users) {
   }).join('');
 }
 
+// SEC-01 & SEC-06: Chỉ sao chép link đăng nhập sạch (?email=), không đính kèm token tạo/ghi đè TK hay mật khẩu
 window.copyUserLoginInvite = function(id) {
   const u = UserDB.getById(id);
   if (!u) return;
   const baseUrl = window.location.origin + window.location.pathname.replace(/admin\.html.*$/i, 'auth.html');
-  const token = window.CloudDB ? window.CloudDB.encodeInviteToken(u) : '';
-  const loginLink = token ? `${baseUrl}?invite=${encodeURIComponent(token)}` : `${baseUrl}?email=${encodeURIComponent(u.email)}`;
-  const msg = `🔐 THÔNG TIN ĐĂNG NHẬP HỆ THỐNG ĐÀO TẠO TẬP ĐOÀN VPS (VPS Academy)\n` +
+  const loginLink = `${baseUrl}?email=${encodeURIComponent(u.email)}`;
+  const msg = `🔐 CỔNG ĐĂNG NHẬP HỆ THỐNG ĐÀO TẠO TẬP ĐOÀN VPS (VPS Academy)\n` +
     `👤 Họ tên: ${u.name}\n` +
     `🏢 Đơn vị: ${u.unit || 'Văn phòng VPS'}\n` +
     `📧 Email: ${u.email}\n` +
-    `🔑 Mật khẩu: ${u.password}\n` +
-    `🌐 Link đăng nhập: ${loginLink}`;
+    `🌐 Link đăng nhập: ${loginLink}\n` +
+    `(Mật khẩu được cấp riêng qua kênh bảo mật; vui lòng đổi mật khẩu ngay sau lần đăng nhập đầu tiên.)`;
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(msg).then(() => {
-      showToast('📋 Đã sao chép Thông tin & Link đăng nhập của ' + u.name + ' (Gửi qua Zalo/Email cho nhân sự)!', 'success', 4000);
+      showToast('📋 Đã sao chép Link đăng nhập an toàn cho ' + u.name + '!', 'success', 3500);
     }).catch(() => {
       prompt('Sao chép thông tin đăng nhập bên dưới để gửi cho nhân sự:', msg);
     });
@@ -519,9 +519,14 @@ window.deleteUser = function(id) {
     showToast('Bạn không có quyền xóa tài khoản này!', 'error');
     return;
   }
-  if (!confirm('Bạn có chắc chắn muốn xóa tài khoản này?')) return;
-  UserDB.delete(id);
-  showToast('Đã xóa tài khoản', 'success');
+  const hasResults = ResultDB.getByUser(id).length > 0;
+  const hasEnrolls = EnrollmentDB.getByUser(id).length > 0;
+  const warnMsg = (hasResults || hasEnrolls)
+    ? `⚠️ Tài khoản "${target.name}" đã có lịch sử học tập/kết quả thi.\nKhuyến nghị chọn "Sửa → Vô hiệu hóa" thay vì xóa.\n\nBạn vẫn muốn XÓA VĨNH VIỄN tài khoản này cùng toàn bộ dữ liệu liên quan?`
+    : `Bạn có chắc chắn muốn xóa tài khoản "${target.name}" (${target.email})?`;
+  if (!confirm(warnMsg)) return;
+  UserDB.delete(id, true);
+  showToast('Đã xóa tài khoản & đồng bộ lên máy chủ', 'success');
   renderUsers(document.getElementById('adminContent'));
 };
 
@@ -761,10 +766,13 @@ window.saveCourse = function() {
 };
 
 window.deleteCourse = function(id) {
-  if (!confirm('Bạn có chắc muốn xóa khóa học này? Tất cả bài học liên quan cũng sẽ bị xóa.')) return;
+  const resCount = ResultDB.getByCourse(id).length;
+  const msg = resCount > 0
+    ? `⚠️ Khóa học này đã có ${resCount} kết quả bài thi của học viên.\nXóa khóa học sẽ xóa luôn bài học, bài kiểm tra và kết quả liên quan. Bạn có chắc chắn?`
+    : 'Bạn có chắc muốn xóa khóa học này? Tất cả bài học, bài kiểm tra và ghi danh liên quan sẽ được dọn sạch.';
+  if (!confirm(msg)) return;
   CourseDB.delete(id);
-  LessonDB.getAll().filter(l => l.courseId === id).forEach(l => LessonDB.delete(l.id));
-  showToast('Đã xóa khóa học', 'success');
+  showToast('Đã xóa khóa học & dọn sạch dữ liệu liên quan', 'success');
   renderCourses(document.getElementById('adminContent'));
 };
 
@@ -1019,15 +1027,24 @@ window.handleVideoFileSelect = function(input) {
 };
 
 function processVideoFile(file) {
+  const MAX_VIDEO_BYTES = 500 * 1024 * 1024; // 500MB (SEC-10 / FN-10)
+  if (!file.type || !file.type.startsWith('video/')) {
+    showToast('Định dạng không hợp lệ! Vui lòng chọn tệp video (MP4/WebM).', 'error');
+    return;
+  }
+  if (file.size > MAX_VIDEO_BYTES) {
+    showToast('Video vượt quá dung lượng tối đa 500MB!', 'error');
+    return;
+  }
   const info = document.getElementById('videoUploadInfo');
   info.style.display = 'block';
   info.innerHTML = `
     <div style="display:flex;align-items:center;gap:10px;padding:12px 14px;background:rgba(26,58,107,.05);border-radius:var(--radius);border:1px solid var(--gray-200);">
       <span style="font-size:24px;">🎬</span>
       <div style="flex:1;">
-        <div style="font-size:13px;font-weight:600;color:var(--gray-800);">${file.name}</div>
+        <div style="font-size:13px;font-weight:600;color:var(--gray-800);">${escHtml(file.name)}</div>
         <div style="font-size:12px;color:var(--gray-500);">${FileStore.formatSize(file.size)}</div>
-        <div style="font-size:11px;color:var(--success);margin-top:4px;font-weight:600;">✅ File đã sẵn sàng. Nhấn "Lưu bài học" để hoàn tất.</div>
+        <div style="font-size:11px;color:var(--warning);margin-top:4px;font-weight:600;">⚠️ Lưu ý: File upload cục bộ chỉ lưu trên trình duyệt này. Để học viên mọi thiết bị xem được, hãy dùng Link YouTube/MP4 hoặc kho lưu trữ tập trung.</div>
       </div>
     </div>`;
 
@@ -1052,15 +1069,25 @@ window.handleDocFileSelect = function(input) {
 };
 
 function processDocFile(file) {
+  const MAX_DOC_BYTES = 50 * 1024 * 1024; // 50MB (SEC-10 / FN-10)
+  const allowedExt = /\.(pdf|docx?|pptx?|xlsx?)$/i;
+  if (!allowedExt.test(file.name || '')) {
+    showToast('Định dạng không hỗ trợ! Chỉ chấp nhận PDF, Word, PowerPoint, Excel.', 'error');
+    return;
+  }
+  if (file.size > MAX_DOC_BYTES) {
+    showToast('Tài liệu vượt quá dung lượng tối đa 50MB!', 'error');
+    return;
+  }
   const info = document.getElementById('docUploadInfo');
   info.style.display = 'block';
   info.innerHTML = `
     <div style="display:flex;align-items:center;gap:10px;padding:12px 14px;background:rgba(26,58,107,.05);border-radius:var(--radius);border:1px solid var(--gray-200);">
       <span style="font-size:24px;">📄</span>
       <div style="flex:1;">
-        <div style="font-size:13px;font-weight:600;color:var(--gray-800);">${file.name}</div>
+        <div style="font-size:13px;font-weight:600;color:var(--gray-800);">${escHtml(file.name)}</div>
         <div style="font-size:12px;color:var(--gray-500);">${FileStore.formatSize(file.size)}</div>
-        <div style="font-size:11px;color:var(--success);margin-top:4px;font-weight:600;">✅ File đã sẵn sàng. Nhấn "Lưu bài học" để hoàn tất.</div>
+        <div style="font-size:11px;color:var(--warning);margin-top:4px;font-weight:600;">⚠️ Lưu ý: File upload cục bộ chỉ xem được trên trình duyệt này. Hãy dùng URL tài liệu tập trung để chia sẻ đa thiết bị.</div>
       </div>
     </div>`;
 

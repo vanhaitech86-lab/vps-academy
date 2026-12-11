@@ -23,7 +23,7 @@
     </div>
     <nav class="header-nav">
       <div class="user-menu" id="userMenu" style="display:flex;">
-        <button class="user-avatar-btn" id="userAvatarBtn"><span id="userAvatar">U</span></button>
+        <button class="user-avatar-btn" id="userAvatarBtn" aria-label="Tài khoản"><span id="userAvatar">U</span></button>
         <div class="user-dropdown" id="userDropdown">
           <div class="dropdown-header"><div class="name" id="userName"></div></div>
           <div class="dropdown-divider"></div>
@@ -35,112 +35,182 @@
 </header>
 
 <div id="quizApp" style="min-height:calc(100vh - 68px);padding:24px 0;">
-  <!-- Rendered by JS -->
+  <div class="container" style="text-align:center;padding:60px 16px;color:var(--gray-500);">
+    ⏳ Đang xác thực quyền truy cập &amp; tải đề kiểm tra từ máy chủ...
+  </div>
 </div>
 
 <script src="js/data.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/3d-scene.js"></script>
 <script>
-(function() {
+(async function() {
   const params = new URLSearchParams(window.location.search);
-  const courseId = params.get('course');
+  // SEC-05: Chuẩn hóa courseId thành số nguyên dương sạch
+  const courseId = parseInt(params.get('course'), 10);
   const isReview = params.get('review') === '1';
   const app = document.getElementById('quizApp');
 
-  // Auth check
   if (!Auth.requireLogin()) return;
-  const user = Auth.getCurrentUser();
+  if (!courseId || isNaN(courseId) || courseId <= 0) {
+    window.location.href = 'courses.html';
+    return;
+  }
 
-  // Update header
-  document.addEventListener('DOMContentLoaded', () => {
-    const av = document.getElementById('userAvatar');
-    const un = document.getElementById('userName');
-    if (av) av.textContent = user.name.charAt(0);
-    if (un) un.textContent = user.name;
-  });
+  // Xác thực phiên thật với server trước khi tải đề
+  const user = await Auth.verifyWithServer();
+  if (!user) return;
+
+  const av = document.getElementById('userAvatar');
+  const un = document.getElementById('userName');
+  if (av) av.textContent = (user.name || 'U').charAt(0).toUpperCase();
+  if (un) un.textContent = user.name || '';
 
   const course = CourseDB.getById(courseId);
   if (!course) { window.location.href = 'courses.html'; return; }
 
+  // SEC-07: Kiểm tra quyền truy cập khóa học
+  if (!Auth.canAccessCourse(course)) {
+    app.innerHTML = `<div class="container"><div class="empty-state">
+      <div class="empty-icon">🔒</div>
+      <div class="empty-title">Bạn không có quyền truy cập bài kiểm tra này</div>
+      <a href="courses.html" class="btn btn-primary" style="margin-top:16px;">← Quay lại danh sách khóa học</a>
+    </div></div>`;
+    return;
+  }
+
   document.getElementById('quizCourseTitle').textContent = '📚 ' + course.title;
   document.title = 'Bài kiểm tra – ' + course.title;
 
-  const quiz = QuizDB.getByCourse(courseId);
-  if (!quiz) {
-    app.innerHTML = `<div class="container"><div class="empty-state"><div class="empty-icon">📝</div><div class="empty-title">Chưa có bài kiểm tra</div><a href="course-detail.html?id=${courseId}" class="btn btn-primary">← Quay lại khóa học</a></div></div>`;
+  // Gọi Server API lấy đề thi KHÔNG chứa đáp án + kiểm tra đủ 100% bài học (SEC-03, SEC-07)
+  let serverPayload;
+  try {
+    const res = await fetch('/api/quiz?courseId=' + encodeURIComponent(course.id), {
+      credentials: 'include',
+      cache: 'no-store'
+    });
+    serverPayload = await res.json();
+    if (!res.ok || !serverPayload.ok) {
+      app.innerHTML = `<div class="container"><div class="empty-state">
+        <div class="empty-icon">${serverPayload.code === 'LESSONS_INCOMPLETE' ? '📖' : '📝'}</div>
+        <div class="empty-title">${escHtml(serverPayload.error || 'Không thể mở bài kiểm tra')}</div>
+        <div style="margin-top:18px;">
+          <a href="course-detail.html?id=${course.id}" class="btn btn-primary">← Quay lại khóa học</a>
+        </div>
+      </div></div>`;
+      return;
+    }
+  } catch (e) {
+    app.innerHTML = `<div class="container"><div class="empty-state">
+      <div class="empty-icon">⚠️</div>
+      <div class="empty-title">Không thể kết nối máy chủ khảo thí</div>
+      <a href="course-detail.html?id=${course.id}" class="btn btn-primary" style="margin-top:16px;">← Quay lại khóa học</a>
+    </div></div>`;
     return;
   }
 
-  const existingResult = ResultDB.getUserCourseResult(user.id, courseId);
+  const quiz = serverPayload.quiz;
+  const existingResult = serverPayload.existingResult;
+  const draftKey = `vps_quiz_draft_${user.id}_${course.id}`;
 
-  // Show existing result if review mode
+  // Xem lại kết quả đã thi
   if (isReview && existingResult) {
-    showResult(existingResult.score, existingResult.correctCount, quiz.questions.length, existingResult.timeTaken, true);
+    showResult(existingResult, existingResult, null, true);
     return;
   }
 
-  // ─── Quiz State ────────────────────────────────────────────
+  // ─── Quiz State với khôi phục bản nháp chống F5 mất bài / reset giờ (FN-05) ──
   let currentQ = 0;
   let answers = new Array(quiz.questions.length).fill(null);
-  let timeLeft = quiz.timeLimit * 60;
+  let attemptToken = serverPayload.attemptToken;
+  let startedAt = serverPayload.startedAt;
+  const totalDurationSec = (quiz.timeLimit || 15) * 60;
   let timerInterval = null;
-  let startTime = Date.now();
   let quizSubmitted = false;
+
+  try {
+    const savedDraft = JSON.parse(localStorage.getItem(draftKey) || 'null');
+    if (savedDraft && savedDraft.quizId === quiz.id && Array.isArray(savedDraft.answers) && savedDraft.answers.length === quiz.questions.length) {
+      const elapsed = Math.floor((Date.now() - savedDraft.startedAt) / 1000);
+      if (elapsed >= 0 && elapsed < totalDurationSec) {
+        answers = savedDraft.answers;
+        currentQ = Math.min(savedDraft.currentQ || 0, quiz.questions.length - 1);
+        startedAt = savedDraft.startedAt;
+        if (savedDraft.attemptToken) attemptToken = savedDraft.attemptToken;
+        showToast('💾 Đã khôi phục bài làm trước đó của bạn!', 'info', 2500);
+      } else {
+        localStorage.removeItem(draftKey);
+      }
+    }
+  } catch {}
+
+  function saveDraft() {
+    if (quizSubmitted) return;
+    try {
+      localStorage.setItem(draftKey, JSON.stringify({
+        quizId: quiz.id,
+        answers,
+        currentQ,
+        startedAt,
+        attemptToken
+      }));
+    } catch {}
+  }
+
+  function getRemainingSec() {
+    const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+    return Math.max(0, totalDurationSec - elapsed);
+  }
 
   function renderQuiz() {
     const q = quiz.questions[currentQ];
     const letters = ['A', 'B', 'C', 'D'];
+    const answeredCount = answers.filter(a => a !== null).length;
     app.innerHTML = `
       <div class="quiz-wrapper">
-        <!-- Header -->
         <div class="quiz-header">
           <div class="quiz-progress-info">
             <div class="quiz-qnum">Câu ${currentQ + 1} / ${quiz.questions.length}</div>
-            <div class="quiz-title-sm">${quiz.title}</div>
+            <div class="quiz-title-sm">${escHtml(quiz.title)}</div>
           </div>
           <div class="quiz-timer" id="quizTimer">⏱ <span id="timerDisplay">--:--</span></div>
         </div>
 
-        <!-- Progress -->
         <div class="progress-bar" style="height:8px;margin-bottom:20px;">
-          <div class="progress-fill" style="width:${((currentQ) / quiz.questions.length) * 100}%"></div>
+          <div class="progress-fill" style="width:${((currentQ + 1) / quiz.questions.length) * 100}%"></div>
         </div>
 
-        <!-- Question Card -->
         <div class="quiz-card">
           <div class="quiz-question-num">Câu hỏi ${currentQ + 1}</div>
-          <div class="quiz-question-text">${q.text}</div>
-          <div class="quiz-options" id="optionsContainer">
+          <div class="quiz-question-text">${escHtml(q.text)}</div>
+          <div class="quiz-options" id="optionsContainer" role="radiogroup" aria-label="Các phương án trả lời">
             ${q.options.map((opt, i) => `
-              <div class="quiz-option ${answers[currentQ] === i ? 'selected' : ''}" onclick="selectOption(${i})" id="opt-${i}">
+              <button type="button" class="quiz-option ${answers[currentQ] === i ? 'selected' : ''}" onclick="selectOption(${i})" id="opt-${i}" style="width:100%;text-align:left;background:inherit;">
                 <div class="quiz-option-letter">${letters[i]}</div>
-                <div class="quiz-option-text">${opt}</div>
-              </div>
+                <div class="quiz-option-text">${escHtml(opt)}</div>
+              </button>
             `).join('')}
           </div>
         </div>
 
-        <!-- Navigation -->
         <div class="quiz-nav">
           <div class="quiz-nav-dots">
             ${quiz.questions.map((_, i) => `
-              <button class="quiz-nav-dot ${answers[i] !== null ? 'answered' : ''} ${i === currentQ ? 'current' : ''}" 
+              <button type="button" class="quiz-nav-dot ${answers[i] !== null ? 'answered' : ''} ${i === currentQ ? 'current' : ''}"
                 onclick="goToQuestion(${i})" title="Câu ${i + 1}">${i + 1}</button>
             `).join('')}
           </div>
           <div style="display:flex;gap:10px;">
-            ${currentQ > 0 ? `<button class="btn btn-secondary btn-sm" onclick="goToQuestion(${currentQ - 1})">‹ Trước</button>` : ''}
-            ${currentQ < quiz.questions.length - 1 
-              ? `<button class="btn btn-primary btn-sm" onclick="goToQuestion(${currentQ + 1})">Tiếp theo ›</button>`
-              : `<button class="btn btn-primary btn-sm" onclick="confirmSubmit()" style="background:var(--success);">✅ Nộp bài</button>`}
+            ${currentQ > 0 ? `<button type="button" class="btn btn-secondary btn-sm" onclick="goToQuestion(${currentQ - 1})">‹ Trước</button>` : ''}
+            ${currentQ < quiz.questions.length - 1
+              ? `<button type="button" class="btn btn-primary btn-sm" onclick="goToQuestion(${currentQ + 1})">Tiếp theo ›</button>`
+              : `<button type="button" class="btn btn-primary btn-sm" onclick="confirmSubmit()" style="background:var(--success);">✅ Nộp bài</button>`}
           </div>
         </div>
 
-        <!-- Submit when answered all -->
         <div style="margin-top:20px;text-align:center;">
-          <button class="btn btn-primary" onclick="confirmSubmit()" style="background:var(--gradient-gold);">
-            📤 Nộp bài (${answers.filter(a => a !== null).length}/${quiz.questions.length} câu đã trả lời)
+          <button type="button" class="btn btn-primary" id="submitQuizBtn" onclick="confirmSubmit()" style="background:var(--gradient-gold);">
+            📤 Nộp bài (${answeredCount}/${quiz.questions.length} câu đã trả lời)
           </button>
         </div>
       </div>`;
@@ -148,32 +218,38 @@
     if (window.VPSSecurity) setTimeout(() => window.VPSSecurity.initDynamicWatermark(), 100);
   }
 
-  // Giám sát chống gian lận chuyển Tab khi đang thi
+  // Giám sát chuyển Tab
   let tabViolations = 0;
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && !quizSubmitted) {
       tabViolations++;
       if (window.VPSSecurity) {
-        window.VPSSecurity.logEvent('ALERT', `Thí sinh ${user.email} rời màn hình thi lần ${tabViolations} (${quiz.title})`);
+        window.VPSSecurity.logEvent('ALERT', `Thí sinh ${user.email} rời màn hình thi lần ${tabViolations}`);
       }
-      showToast(`🛡️ Cảnh báo VPS-Shield™ (Lần ${tabViolations}): Không được rời khỏi màn hình trong khi làm bài kiểm tra!`, 'error', 4500);
+      showToast(`Cảnh báo (Lần ${tabViolations}): Không được rời khỏi màn hình trong khi làm bài kiểm tra!`, 'error', 4500);
     }
   });
 
   window.selectOption = function(idx) {
     if (quizSubmitted) return;
     answers[currentQ] = idx;
+    saveDraft();
     document.querySelectorAll('.quiz-option').forEach((el, i) => {
       el.classList.toggle('selected', i === idx);
     });
-    // Update nav dots
     document.querySelectorAll('.quiz-nav-dot').forEach((dot, i) => {
       if (i === currentQ && answers[i] !== null) dot.classList.add('answered');
     });
+    const submitBtn = document.getElementById('submitQuizBtn');
+    if (submitBtn) {
+      const cnt = answers.filter(a => a !== null).length;
+      submitBtn.textContent = `📤 Nộp bài (${cnt}/${quiz.questions.length} câu đã trả lời)`;
+    }
   };
 
   window.goToQuestion = function(idx) {
     currentQ = idx;
+    saveDraft();
     renderQuiz();
   };
 
@@ -185,40 +261,91 @@
     submitQuiz();
   };
 
-  function submitQuiz() {
+  async function submitQuiz() {
     if (quizSubmitted) return;
     quizSubmitted = true;
     clearInterval(timerInterval);
-    const timeTaken = Math.floor((Date.now() - startTime) / 1000);
-    let correctCount = 0;
-    answers.forEach((ans, i) => {
-      if (ans === quiz.questions[i].correct) correctCount++;
-    });
-    const score = Math.round((correctCount / quiz.questions.length) * 100);
-    // Save result
-    ResultDB.save({ userId: user.id, courseId: parseInt(courseId), quizId: quiz.id, score, correctCount, totalQuestions: quiz.questions.length, answers: [...answers], timeTaken, passed: score >= quiz.passingScore });
-    showResult(score, correctCount, quiz.questions.length, timeTaken, false);
+    localStorage.removeItem(draftKey);
+
+    app.innerHTML = `<div class="container" style="text-align:center;padding:60px 16px;color:var(--gray-500);">⏳ Đang chấm điểm tại máy chủ...</div>`;
+
+    try {
+      const res = await fetch('/api/quiz?action=submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          courseId: course.id,
+          answers,
+          attemptToken
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        quizSubmitted = false;
+        showToast(json.error || 'Lỗi nộp bài', 'error');
+        renderQuiz();
+        return;
+      }
+      if (ResultDB && ResultDB.saveLocal) {
+        ResultDB.saveLocal(json.result);
+      }
+      showResult(json.attempt, json.result, json.reviewDetails, false);
+    } catch (e) {
+      quizSubmitted = false;
+      showToast('Mất kết nối máy chủ khi nộp bài. Vui lòng thử lại.', 'error');
+      renderQuiz();
+    }
   }
 
-  function showResult(score, correct, total, timeTaken, fromSave) {
-    const passed = score >= quiz.passingScore;
+  function showResult(attempt, savedResult, reviewDetails, fromSave) {
+    const score = attempt.score;
+    const correct = attempt.correctCount;
+    const total = attempt.totalQuestions || quiz.questions.length;
+    const timeTaken = attempt.timeTaken || 0;
+    const passed = !!attempt.passed;
     const mins = Math.floor(timeTaken / 60);
     const secs = timeTaken % 60;
+    const attempts = (savedResult && Array.isArray(savedResult.attempts)) ? savedResult.attempts : [];
+    const bestScore = (savedResult && savedResult.bestScore !== undefined) ? savedResult.bestScore : score;
+
+    const historyHtml = attempts.length > 1 ? `
+      <div style="margin-top:20px;text-align:left;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;">
+        <div style="font-weight:700;font-size:13.5px;color:#0f172a;margin-bottom:8px;">📋 Lịch sử các lần thi (${attempts.length} lần · Điểm cao nhất: ${bestScore}%)</div>
+        <div style="display:flex;flex-direction:column;gap:6px;font-size:12.5px;">
+          ${attempts.map((a, idx) => `
+            <div style="display:flex;justify-content:space-between;padding:6px 10px;background:#fff;border-radius:8px;border:1px solid #e2e8f0;">
+              <span>Lần ${idx + 1} (${formatDate(a.submittedAt)})</span>
+              <span style="font-weight:700;color:${a.passed ? 'var(--success)' : 'var(--danger)'};">${a.score}% (${a.correctCount}/${a.totalQuestions}) · ${a.passed ? 'Đạt' : 'Chưa đạt'}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>` : '';
+
+    const wrongItems = Array.isArray(reviewDetails) ? reviewDetails.filter(d => !d.isCorrect) : [];
+    const reviewHtml = wrongItems.length ? `
+      <div style="margin-top:16px;text-align:left;background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;padding:14px 16px;">
+        <div style="font-weight:700;font-size:13.5px;color:#9a3412;margin-bottom:8px;">🔍 Các câu cần ôn tập lại (${wrongItems.length} câu chưa đúng):</div>
+        <ul style="margin:0;padding-left:18px;font-size:13px;color:#7c2d12;line-height:1.6;">
+          ${wrongItems.map(w => `<li>${escHtml(w.text)}</li>`).join('')}
+        </ul>
+      </div>` : '';
+
     app.innerHTML = `
       <div class="quiz-wrapper">
         <div class="quiz-result fade-in-up">
           <div class="result-icon">${passed ? '🏆' : '📚'}</div>
           <div class="result-score ${passed ? 'pass' : 'fail'}">${score}%</div>
           <div class="result-label">${passed ? '🎉 Chúc mừng! Bạn đã vượt qua!' : '💪 Chưa đạt – Hãy thử lại!'}</div>
-          <div class="result-sub">Điểm đạt yêu cầu: ${quiz.passingScore}% &nbsp;|&nbsp; Bài: <strong>${quiz.title}</strong></div>
+          <div class="result-sub">Điểm đạt yêu cầu: ${quiz.passingScore}% &nbsp;|&nbsp; Bài: <strong>${escHtml(quiz.title)}</strong></div>
           <div class="result-details">
             <div class="result-detail">
               <div class="val" style="color:${passed ? 'var(--success)' : 'var(--danger)'}">${correct}/${total}</div>
               <div class="lbl">Câu đúng</div>
             </div>
             <div class="result-detail">
-              <div class="val">${score}%</div>
-              <div class="lbl">Điểm số</div>
+              <div class="val">${bestScore}%</div>
+              <div class="lbl">Điểm cao nhất</div>
             </div>
             <div class="result-detail">
               <div class="val">${mins}:${String(secs).padStart(2,'0')}</div>
@@ -226,11 +353,12 @@
             </div>
           </div>
           <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
-            <a href="course-detail.html?id=${courseId}" class="btn btn-secondary">← Quay lại khóa học</a>
-            ${!fromSave ? `<button class="btn btn-primary" onclick="window.location.reload()">🔄 Làm lại</button>` : ''}
-            <a href="courses.html" class="btn btn-outline" style="color:var(--gray-800);border-color:var(--gray-300);">📚 Tất cả khóa học</a>
+            <a href="course-detail.html?id=${course.id}" class="btn btn-secondary">← Quay lại khóa học</a>
+            <button type="button" class="btn btn-primary" onclick="window.location.href='quiz.html?course=${course.id}'">🔄 Làm lại bài thi</button>
+            <a href="courses.html?my=1" class="btn btn-outline" style="color:var(--gray-800);border-color:var(--gray-300);">📚 Khóa học của tôi</a>
           </div>
-          ${!passed ? `<div style="margin-top:24px;padding:16px 20px;background:rgba(26,58,107,.06);border-radius:var(--radius);border-left:4px solid var(--primary);text-align:left;font-size:14px;color:var(--gray-600);">💡 <strong>Gợi ý:</strong> Hãy xem lại các bài học trong khóa học và thử lại bài kiểm tra để đạt điểm tối thiểu ${quiz.passingScore}%.</div>` : ''}
+          ${reviewHtml}
+          ${historyHtml}
         </div>
       </div>`;
   }
@@ -241,18 +369,17 @@
     const timerEl = document.getElementById('quizTimer');
     if (!display) return;
     function updateDisplay() {
-      const m = Math.floor(timeLeft / 60);
-      const s = timeLeft % 60;
+      const rem = getRemainingSec();
+      const m = Math.floor(rem / 60);
+      const s = rem % 60;
       if (display) display.textContent = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
-      if (timerEl) timerEl.classList.toggle('warning', timeLeft <= 60);
-      if (timeLeft <= 0) { clearInterval(timerInterval); submitQuiz(); }
-      timeLeft--;
+      if (timerEl) timerEl.classList.toggle('warning', rem <= 60);
+      if (rem <= 0) { clearInterval(timerInterval); submitQuiz(); }
     }
     updateDisplay();
     timerInterval = setInterval(updateDisplay, 1000);
   }
 
-  // Start quiz
   renderQuiz();
 })();
 </script>
