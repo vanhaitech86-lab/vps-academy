@@ -4,6 +4,7 @@
 //          mfa-setup, mfa-enable, mfa-disable, revoke-user, revoke-all
 // ============================================================
 
+const crypto = require('crypto');
 const sec = require('./_lib/security');
 
 module.exports = async function handler(req, res) {
@@ -301,6 +302,76 @@ module.exports = async function handler(req, res) {
       sec.appendAuditLog(auth.db, auth.user, 'SESSION_REVOKE', action === 'revoke-all' ? `Thu hồi phiên toàn hệ thống (${count} tài khoản)` : `Thu hồi phiên của user ID ${body.userId}`, ip);
       await sec.writeCloudDB(auth.db);
       return res.status(200).json({ ok: true, revokedCount: count });
+    }
+
+    // ── 10. POST /api/auth?action=admin-recover (Khôi phục mật khẩu Admin bằng Master Recovery Key) ──
+    if (req.method === 'POST' && action === 'admin-recover') {
+      const expectedKey = String(process.env.VPS_RECOVERY_KEY || '').trim();
+      if (!expectedKey || expectedKey.length < 24) {
+        return res.status(503).json({ ok: false, error: 'Tính năng khôi phục chưa được cấu hình (Missing VPS_RECOVERY_KEY)' });
+      }
+
+      const body = sec.parseBody(req);
+      const cleanEmail = String(body.email || '').trim().toLowerCase();
+      const providedKey = String(body.recoveryKey || '').trim();
+      const newPass = String(body.newPassword || '').trim();
+      const resetMfa = body.resetMfa === true;
+
+      if (!cleanEmail || !providedKey || !newPass) {
+        return res.status(400).json({ ok: false, error: 'Vui lòng nhập đầy đủ Email Admin, Mã khôi phục và Mật khẩu mới' });
+      }
+
+      const db = await sec.readCloudDB();
+      const guard = sec.checkLoginRateLimit(db, 'recover:' + cleanEmail, ip);
+      if (!guard.allowed) {
+        return res.status(429).json({ ok: false, error: guard.message });
+      }
+
+      // So sánh Recovery Key an toàn chống Timing Attack
+      const a = Buffer.from(expectedKey);
+      const b = Buffer.from(providedKey);
+      const keyMatch = (a.length === b.length) && crypto.timingSafeEqual(a, b);
+      if (!keyMatch) {
+        sec.recordLoginFailure(db, 'recover:' + cleanEmail, ip);
+        sec.appendAuditLog(db, null, 'ADMIN_RECOVER_FAILED', `Nhập sai Mã khôi phục khẩn cấp cho ${cleanEmail}`, ip);
+        await sec.writeCloudDB(db);
+        return res.status(403).json({ ok: false, error: 'Mã khôi phục khẩn cấp (Master Recovery Key) không chính xác!' });
+      }
+
+      const strengthErr = sec.validatePasswordStrength(newPass);
+      if (strengthErr) {
+        return res.status(400).json({ ok: false, error: strengthErr });
+      }
+
+      const users = Array.isArray(db.users) ? db.users : [];
+      const idx = users.findIndex(u => u && (u.email || '').trim().toLowerCase() === cleanEmail && u.role === 'admin');
+      if (idx < 0) {
+        return res.status(404).json({ ok: false, error: 'Không tìm thấy tài khoản Quản trị viên (admin) khớp với email này' });
+      }
+
+      // Đặt lại mật khẩu băm scrypt, mở khóa trạng thái & thu hồi mọi phiên cũ (bảo toàn 100% user & dữ liệu khác)
+      users[idx].passwordHash = sec.hashPassword(newPass);
+      delete users[idx].password;
+      users[idx].status = 'active';
+      users[idx].mustChangePassword = body.mustChangePassword === true;
+      users[idx].tokenVersion = (users[idx].tokenVersion || 1) + 1;
+      users[idx].activeSessionId = null;
+      users[idx].updatedAt = new Date().toISOString();
+      if (resetMfa) {
+        users[idx].mfaEnabled = false;
+        delete users[idx].mfaSecret;
+        delete users[idx].mfaPendingSecret;
+      }
+
+      sec.clearLoginFailure(db, cleanEmail, ip);
+      sec.clearLoginFailure(db, 'recover:' + cleanEmail, ip);
+      sec.appendAuditLog(db, users[idx], 'ADMIN_RECOVERY_RESET', `Khôi phục mật khẩu Admin thành công bằng Master Recovery Key${resetMfa ? ' (kèm đặt lại 2FA)' : ''}`, ip);
+      await sec.writeCloudDB(db);
+
+      return res.status(200).json({
+        ok: true,
+        message: 'Đã đặt lại mật khẩu Admin thành công! Bạn có thể đăng nhập ngay bằng mật khẩu mới.'
+      });
     }
 
     return res.status(400).json({ ok: false, error: 'Hành động không hợp lệ' });

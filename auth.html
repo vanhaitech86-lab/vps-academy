@@ -84,7 +84,51 @@
       <div style="text-align:center;font-size:12.5px;color:#526f8e;line-height:1.6;">
         Chưa có tài khoản hoặc quên mật khẩu?<br>
         Vui lòng liên hệ <strong>Admin Tập đoàn</strong> hoặc <strong>Giám đốc Đơn vị</strong> của bạn để được cấp tài khoản.
+        <div style="margin-top:10px;">
+          <button type="button" id="openAdminRecoverBtn" style="background:none;border:none;color:#0284c7;font-size:12.5px;font-weight:700;cursor:pointer;text-decoration:underline;padding:4px 8px;">
+            🔑 Quên mật khẩu Quản trị viên? (Khôi phục bằng Recovery Key)
+          </button>
+        </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Modal Khôi phục mật khẩu Quản trị viên bằng Master Recovery Key -->
+  <div id="adminRecoverModal" class="modal-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,25,55,0.75);backdrop-filter:blur(8px);z-index:10000;align-items:center;justify-content:center;padding:16px;">
+    <div style="background:#fff;border-radius:20px;max-width:450px;width:100%;padding:24px;box-shadow:0 24px 60px rgba(0,0,0,0.4);">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+        <h3 style="margin:0;font-size:17px;font-weight:800;color:#00356b;">🛡️ Khôi phục mật khẩu Admin</h3>
+        <button type="button" id="closeAdminRecoverBtn" aria-label="Đóng" style="background:#f1f5f9;border:none;width:32px;height:32px;border-radius:50%;cursor:pointer;font-weight:700;">✕</button>
+      </div>
+      <div style="background:#f0f9ff;border:1px solid #bae6fd;border-left:4px solid #0284c7;padding:10px 12px;border-radius:10px;font-size:12.5px;color:#00356b;margin-bottom:14px;line-height:1.5;">
+        Chỉ dành cho <strong>Quản trị viên Hệ thống</strong> sở hữu <strong>Master Recovery Key</strong> (lưu trong Vercel Environment Secrets).
+      </div>
+      <form id="adminRecoverForm" autocomplete="off">
+        <div class="form-group" style="margin-bottom:10px;">
+          <label class="form-label">Email Quản trị viên *</label>
+          <input type="email" id="recEmail" class="form-control" required placeholder="vanhaitech.86@gmail.com">
+        </div>
+        <div class="form-group" style="margin-bottom:10px;">
+          <label class="form-label">Mã khôi phục khẩn cấp (Master Recovery Key) *</label>
+          <input type="password" id="recKey" class="form-control" required placeholder="Nhập VPS_RECOVERY_KEY">
+        </div>
+        <div class="form-group" style="margin-bottom:10px;">
+          <label class="form-label">Mật khẩu Admin mới (≥10 ký tự, HOA/thường/số/đặc biệt) *</label>
+          <input type="password" id="recNewPass" class="form-control" required minlength="10" placeholder="Nhập mật khẩu mới mạnh">
+        </div>
+        <div class="form-group" style="margin-bottom:10px;">
+          <label class="form-label">Xác nhận mật khẩu mới *</label>
+          <input type="password" id="recConfirmPass" class="form-control" required minlength="10" placeholder="Nhập lại mật khẩu mới">
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:#475569;margin-bottom:12px;cursor:pointer;">
+          <input type="checkbox" id="recResetMfa"> Đặt lại cả bảo mật 2 lớp (2FA) nếu mất điện thoại
+        </label>
+        <div id="recErr" style="display:none;color:#dc2626;font-size:13px;margin-bottom:12px;background:#fef2f2;padding:8px 12px;border-radius:8px;border:1px solid #fecaca;"></div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;">
+          <button type="button" id="cancelAdminRecoverBtn" class="btn btn-secondary">Hủy</button>
+          <button type="submit" id="submitAdminRecoverBtn" class="btn btn-primary">🔐 Đặt lại mật khẩu</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -214,6 +258,68 @@
         : (Auth.canAccessAdmin(user) ? 'admin.html' : 'index.html');
       setTimeout(() => { window.location.href = safeTarget; }, 500);
     }
+
+    // ── Khôi phục mật khẩu Quản trị viên bằng Master Recovery Key ──
+    (function initAdminRecoverModal() {
+      const modal = document.getElementById('adminRecoverModal');
+      const openBtn = document.getElementById('openAdminRecoverBtn');
+      const closeBtn = document.getElementById('closeAdminRecoverBtn');
+      const cancelBtn = document.getElementById('cancelAdminRecoverBtn');
+      const form = document.getElementById('adminRecoverForm');
+      if (!modal || !openBtn || !form) return;
+
+      const close = () => { modal.style.display = 'none'; };
+      openBtn.addEventListener('click', () => {
+        const curEmail = document.getElementById('loginEmail')?.value?.trim();
+        if (curEmail) document.getElementById('recEmail').value = curEmail;
+        document.getElementById('recErr').style.display = 'none';
+        modal.style.display = 'flex';
+      });
+      closeBtn?.addEventListener('click', close);
+      cancelBtn?.addEventListener('click', close);
+      modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const email = document.getElementById('recEmail').value.trim().toLowerCase();
+        const recoveryKey = document.getElementById('recKey').value.trim();
+        const newPassword = document.getElementById('recNewPass').value.trim();
+        const confirmPass = document.getElementById('recConfirmPass').value.trim();
+        const resetMfa = document.getElementById('recResetMfa').checked;
+        const errEl = document.getElementById('recErr');
+        const btn = document.getElementById('submitAdminRecoverBtn');
+        errEl.style.display = 'none';
+
+        const pErr = window.VPSSecurity ? window.VPSSecurity.validatePasswordStrength(newPassword) : null;
+        if (pErr) { errEl.textContent = pErr; errEl.style.display = 'block'; return; }
+        if (newPassword !== confirmPass) { errEl.textContent = 'Mật khẩu xác nhận không khớp'; errEl.style.display = 'block'; return; }
+
+        btn.disabled = true; btn.textContent = '⏳ Đang xác minh & đặt lại...';
+        try {
+          const res = await fetch('/api/auth?action=admin-recover', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-VPS-CSRF': '1' },
+            credentials: 'include',
+            body: JSON.stringify({ email, recoveryKey, newPassword, resetMfa })
+          });
+          const json = await res.json().catch(() => ({}));
+          btn.disabled = false; btn.textContent = '🔐 Đặt lại mật khẩu';
+          if (!res.ok || !json.ok) {
+            errEl.textContent = json.error || 'Khôi phục mật khẩu thất bại';
+            errEl.style.display = 'block';
+            return;
+          }
+          close();
+          document.getElementById('loginEmail').value = email;
+          document.getElementById('loginPass').value = '';
+          showToast('✅ ' + (json.message || 'Đặt lại mật khẩu Admin thành công!'), 'success', 5000);
+        } catch {
+          btn.disabled = false; btn.textContent = '🔐 Đặt lại mật khẩu';
+          errEl.textContent = 'Lỗi kết nối máy chủ';
+          errEl.style.display = 'block';
+        }
+      });
+    })();
   </script>
 </body>
 </html>
